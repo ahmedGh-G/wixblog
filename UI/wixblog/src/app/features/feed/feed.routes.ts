@@ -4,7 +4,7 @@ import { BlogApi } from '@shared/ui/card/src/lib/blog.api';
 import { BlogApiMock } from '@shared/ui/card/src/lib/blog.api.mock';
 import { BlogFeedStore } from '@shared/ui/card/src/lib/blog-feed.store';
 import { environment } from '@shared/ui/card/src/lib/environment';
-import { authGuard, guestGuard } from '@core/auth/auth.guards';
+import { authGuard } from '@core/auth/auth.guards';
 
 export const FEED_ROUTES: Routes = [
   {
@@ -23,7 +23,7 @@ export const FEED_ROUTES: Routes = [
       {
         path: '',
         pathMatch: 'full',
-        canMatch: [guestGuard],
+
         loadComponent: () => import('@features/feed/pages/landing.page').then((m) => m.LandingPage),
       },
       {

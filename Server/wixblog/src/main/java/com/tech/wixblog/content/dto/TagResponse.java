@@ -1,23 +1,13 @@
 package com.tech.wixblog.content.dto;
 
-import com.tech.wixblog.content.domain.Tag;
-
+import java.util.List;
 import java.util.UUID;
 
 public record TagResponse(
-    UUID id,
-    String name,
-    String slug
+        UUID id,
+        String name,
+        String slug,
+        boolean active,
+        List<UUID> categoryIds
 ) {
-
-    public static TagResponse from(
-        Tag tag
-    ) {
-
-        return new TagResponse(
-            tag.getId(),
-            tag.getName(),
-            tag.getSlug()
-        );
-    }
 }

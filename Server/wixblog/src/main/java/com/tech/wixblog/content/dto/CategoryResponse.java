@@ -1,23 +1,16 @@
 package com.tech.wixblog.content.dto;
 
-import com.tech.wixblog.content.domain.Category;
-
+import java.time.Instant;
 import java.util.UUID;
 
 public record CategoryResponse(
-    UUID id,
-    String name,
-    String slug
+        UUID id,
+        String name,
+        String slug,
+        String description,
+        boolean active,
+        Instant createdAt,
+        Instant updatedAt,
+        Long version
 ) {
-
-    public static CategoryResponse from(
-        Category category
-    ) {
-
-        return new CategoryResponse(
-            category.getId(),
-            category.getName(),
-            category.getSlug()
-        );
-    }
 }

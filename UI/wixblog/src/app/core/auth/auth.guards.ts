@@ -1,39 +1,16 @@
-import type { CanActivateFn, CanMatchFn } from '@angular/router';
+import { inject } from '@angular/core';
+import { CanActivateFn, Router } from '@angular/router';
+import { AuthStore } from '@core/auth/auth.store';
 
-import { PATHS } from '@shared/paths';
+export const authGuard: CanActivateFn = (route, state) => {
+  const store = inject(AuthStore);
+  const router = inject(Router);
 
-/**
- * Placeholder auth state.
- * Replace with a real signal store / AuthService when the identity slice lands.
- */
-export interface AuthState {
-  isAuthenticated: boolean;
-  permissions: ReadonlySet<string>;
-}
+  // If the store initializes or re-reads the token correctly, grant entry
+  if (store.isAuthenticated()) {
+    return true;
+  }
 
-function authState(): AuthState {
-  return { isAuthenticated: false, permissions: new Set<string>() };
-}
-
-/**
- * STUB: always permits so every branch renders during scaffolding.
- * WIRING: `const state = authState(); return state.isAuthenticated || router.createUrlTree([PATHS.login]);`
- */
-export const authGuard: CanActivateFn & CanMatchFn = () => true;
-
-/**
- * STUB: always permits so every branch renders during scaffolding.
- * WIRING: `const state = authState(); return !state.isAuthenticated || router.createUrlTree([PATHS.home]);`
- */
-export const guestGuard: CanActivateFn & CanMatchFn = () => true;
-
-/**
- * STUB: factory returning a guard that always permits.
- * WIRING: `const state = authState(); return state.permissions.has(permission) || router.createUrlTree([PATHS.forbidden]);`
- */
-export function permissionGuard(permission: string): CanActivateFn & CanMatchFn {
-  return () => {
-    void permission;
-    return authState().permissions.size >= 0;
-  };
-}
+  // No token found or token empty - block route and send to login
+  return router.createUrlTree(['/auth/login']);
+};

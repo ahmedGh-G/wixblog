@@ -47,6 +47,24 @@ import { StoryStore } from '../data/story.store';
         </div>
       } @else if (story(); as s) {
         <div class="flex flex-col gap-8">
+          @if (s.status === 'DRAFT' || s.status === 'SUBMITTED') {
+            <section
+              data-section="Publication status banner"
+              class="bg-muted flex items-center gap-2 border border-dashed border-border px-4 py-3 text-sm"
+            >
+              <span class="bg-primary text-primary-foreground rounded-full px-2 py-0.5 text-xs font-medium">
+                {{ s.status === 'SUBMITTED' ? 'Submitted' : 'Draft' }}
+              </span>
+              <span class="text-muted-foreground">
+                @if (s.status === 'SUBMITTED') {
+                  Waiting for review. This story is not public yet.
+                } @else {
+                  Only you can see this. It has not been submitted for publication.
+                }
+              </span>
+            </section>
+          }
+
           <section data-section="Member badge + Tags bar" class="flex flex-col gap-6">
             <app-story-tags-bar [tags]="s.tags" [membersOnly]="s.membersOnly" />
           </section>

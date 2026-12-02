@@ -1,13 +1,11 @@
 package com.tech.wixblog.content.validation;
 
 import com.tech.wixblog.common.exception.BusinessRuleException;
+import com.tech.wixblog.identity.user.domain.User;
 import com.tech.wixblog.media.domain.MediaAsset;
 import com.tech.wixblog.media.domain.MediaScope;
 import com.tech.wixblog.media.service.MediaService;
 import com.tech.wixblog.media.support.MediaTestFixtures;
-import com.tech.wixblog.user.domain.Role;
-import com.tech.wixblog.user.domain.User;
-import com.tech.wixblog.user.domain.UserStatus;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -24,24 +22,18 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyList;
-import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
 class InlineImageContentValidatorTest {
-
     private static final String INLINE_URL =
             "http://localhost:8080/api/v1/media/inline/2026/10/aaa.png";
-
+    private final UUID authorId = UUID.randomUUID();
     @Mock
     private MediaService mediaService;
-
     private InlineImageContentValidator validator;
-
-    private final UUID authorId = UUID.randomUUID();
 
     @BeforeEach
     void setUp () {
@@ -49,7 +41,7 @@ class InlineImageContentValidatorTest {
                 new ObjectMapper(),
                 mediaService,
                 MediaTestFixtures.defaultProperties()
-                            );
+        );
     }
 
     @Test
@@ -57,7 +49,6 @@ class InlineImageContentValidatorTest {
     void acceptsOwnedImage () {
         when(mediaService.resolveOwnedReferences(anyList(), eq(MediaScope.INLINE_IMAGE), any()))
                 .thenReturn(List.of(asset(INLINE_URL)));
-
         assertThatCode(() -> validator.validate(documentWith(INLINE_URL), author()))
                 .doesNotThrowAnyException();
     }
@@ -67,7 +58,6 @@ class InlineImageContentValidatorTest {
     void rejectsForeignImage () {
         when(mediaService.resolveOwnedReferences(anyList(), eq(MediaScope.INLINE_IMAGE), any()))
                 .thenReturn(List.of());
-
         assertThatThrownBy(() -> validator.validate(documentWith(INLINE_URL), author()))
                 .isInstanceOf(BusinessRuleException.class)
                 .hasMessageContaining("do not belong to you");
@@ -79,7 +69,6 @@ class InlineImageContentValidatorTest {
         // A retired asset simply does not come back from the ledger lookup.
         when(mediaService.resolveOwnedReferences(anyList(), eq(MediaScope.INLINE_IMAGE), any()))
                 .thenReturn(List.of());
-
         assertThatThrownBy(() -> validator.validate(documentWith(INLINE_URL), author()))
                 .isInstanceOf(BusinessRuleException.class);
     }
@@ -105,9 +94,8 @@ class InlineImageContentValidatorTest {
         assertThatCode(() -> validator.validate(
                 "{\"time\":1,\"blocks\":[{\"type\":\"paragraph\",\"data\":{\"text\":\"hi\"}}]}",
                 author()
-                         ))
+                                               ))
                 .doesNotThrowAnyException();
-
         org.mockito.Mockito.verify(mediaService, org.mockito.Mockito.never())
                 .resolveOwnedReferences(anyList(), any(), any());
     }
@@ -125,10 +113,8 @@ class InlineImageContentValidatorTest {
                   "version": "2.30.7"
                 }
                 """.formatted(INLINE_URL, INLINE_URL);
-
         when(mediaService.resolveOwnedReferences(anyList(), eq(MediaScope.INLINE_IMAGE), any()))
                 .thenReturn(List.of(asset(INLINE_URL)));
-
         assertThatCode(() -> validator.validate(content, author()))
                 .doesNotThrowAnyException();
     }
@@ -139,10 +125,8 @@ class InlineImageContentValidatorTest {
         String content = """
                 {"blocks":[{"type":"image","data":{"file":"%s","width":10,"height":10}}]}
                 """.formatted(INLINE_URL);
-
         when(mediaService.resolveOwnedReferences(anyList(), eq(MediaScope.INLINE_IMAGE), any()))
                 .thenReturn(List.of(asset(INLINE_URL)));
-
         assertThatCode(() -> validator.validate(content, author()))
                 .doesNotThrowAnyException();
     }
@@ -153,10 +137,8 @@ class InlineImageContentValidatorTest {
         String content = """
                 {"blocks":[{"type":"image","data":{"file":{"url":"https://example.com/a.png"}}}]}
                 """;
-
         assertThatCode(() -> validator.validate(content, author()))
                 .doesNotThrowAnyException();
-
         org.mockito.Mockito.verify(mediaService, org.mockito.Mockito.never())
                 .resolveOwnedReferences(anyList(), any(), any());
     }
@@ -183,11 +165,11 @@ class InlineImageContentValidatorTest {
                 "a.png",
                 "image/png",
                 100L, 10, 10
-                            );
+        );
     }
 
     private User author () {
-        User user = new User("a@b.com", "tester", "hash", Role.USER, UserStatus.ACTIVE);
+        User user = new User("tester", "a@b.com", "hash");
         ReflectionTestUtils.setField(user, "id", authorId);
         return user;
     }

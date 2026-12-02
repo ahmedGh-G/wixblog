@@ -1,17 +1,18 @@
 package com.tech.wixblog.social.service;
 
-import com.tech.wixblog.common.exception.ResourceNotFoundException;
+import com.tech.wixblog.common.exception.InvalidRequestException;
 import com.tech.wixblog.content.domain.Story;
+import com.tech.wixblog.content.domain.StoryStatus;
 import com.tech.wixblog.content.repository.StoryRepository;
 import com.tech.wixblog.social.domain.Comment;
-import com.tech.wixblog.social.dto.CommentProjection;
 import com.tech.wixblog.social.dto.CommentResponse;
 import com.tech.wixblog.social.dto.CreateCommentRequest;
 import com.tech.wixblog.social.dto.UpdateCommentRequest;
+import com.tech.wixblog.social.mapper.CommentMapper;
 import com.tech.wixblog.social.repository.CommentRepository;
-import com.tech.wixblog.user.domain.User;
-import com.tech.wixblog.user.dto.PublicUserResponse;
-import com.tech.wixblog.user.repository.UserRepository;
+import com.tech.wixblog.identity.user.domain.User;
+import com.tech.wixblog.identity.user.repository.UserRepository;
+import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -22,128 +23,121 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.UUID;
 
 @Service
-@Transactional(readOnly = true)
 @RequiredArgsConstructor
+@Transactional(readOnly = true)
 public class CommentService {
     private final CommentRepository commentRepository;
-    private final StoryRepository storyRepository;
     private final UserRepository userRepository;
-
-    public Page<CommentResponse> getComments (
-            UUID storyId,
-            Pageable pageable
-                                             ) {
-        if (!storyRepository.existsById(storyId)) {
-            throw new ResourceNotFoundException(
-                    "Story not found."
-            );
-        }
-        return commentRepository
-                .findCommentProjections(
-                        storyId,
-                        pageable
-                                       )
-                .map(this::toResponse);
-    }
+    private final CommentMapper commentMapper;
+    private final StoryRepository storyRepository;
 
     @Transactional
     public CommentResponse createComment (
             UUID storyId,
-            UUID authenticatedUserId,
-            CreateCommentRequest request
+            CreateCommentRequest request, Long userId
                                          ) {
+        User author = userRepository.findById(userId).orElseThrow(
+                () -> new EntityNotFoundException("User not found"));
         Story story = storyRepository.findById(storyId)
                 .orElseThrow(() ->
-                                     new ResourceNotFoundException(
-                                             "Story not found."
-                                     )
-                            );
-        User author = userRepository.findById(
-                authenticatedUserId
-                                             ).orElseThrow(() ->
-                                                                   new ResourceNotFoundException(
-                                                                           "User not found."
-                                                                   )
-                                                          );
-        String content = request.content().trim();
-        Comment comment = new Comment(
-                story,
-                author,
-                content
-        );
-        Comment saved =
-                commentRepository.save(comment);
-        return commentRepository
-                .findCommentProjectionById(saved.getId())
-                .map(this::toResponse)
-                .orElseThrow(() ->
-                                     new ResourceNotFoundException(
-                                             "Comment could not be loaded."
-                                     )
-                            );
-    }
-
-    @Transactional
-    public void deleteComment (
-            UUID commentId,
-            UUID authenticatedUserId
-                              ) {
-        Comment comment =
-                commentRepository.findById(commentId)
-                        .orElseThrow(() ->
-                                             new ResourceNotFoundException(
-                                                     "Comment not found."
-                                             )
-                                    );
-        UUID authorId =
-                comment.getAuthor().getId();
-        if (!authorId.equals(authenticatedUserId)) {
-            throw new AccessDeniedException(
-                    "You are not allowed to delete this comment."
+                                     new EntityNotFoundException("Story not found"));
+        if (story.getStatus() != StoryStatus.PUBLISHED) {
+            throw new InvalidRequestException(
+                    "Comments are only allowed on published stories"
             );
         }
-        commentRepository.delete(comment);
-    }
-
-    private CommentResponse toResponse (
-            CommentProjection projection
-                                       ) {
-        PublicUserResponse author =
-                new PublicUserResponse(
-                        projection.id(),
-                        projection.author().username(),
-                        projection.author().displayName(),
-                        projection.author().bio(),
-                        projection.author().avatarUrl()
+        if (!story.isAllowComments()) {
+            throw new InvalidRequestException(
+                    "Comments are disabled for this story"
+            );
+        }
+        Comment parentComment = null;
+        if (request.parentCommentId() != null) {
+            parentComment = commentRepository
+                    .findById(request.parentCommentId())
+                    .orElseThrow(() ->
+                                         new EntityNotFoundException("Parent comment not found"));
+            if (!parentComment.getStory().getId().equals(storyId)) {
+                throw new InvalidRequestException(
+                        "The parent comment belongs to another story"
                 );
-        return new CommentResponse(
-                projection.id(),
-                projection.content(),
+            }
+        }
+        Comment comment = new Comment(
+                request.content(),
+                story,
                 author,
-                projection.createdAt(),
-                projection.updatedAt()
+                parentComment
         );
+        Comment savedComment = commentRepository.save(comment);
+        return commentMapper.toResponse(savedComment);
     }
 
     @Transactional
     public CommentResponse updateComment (
             UUID commentId,
-            UUID authenticatedUserId,
+            Long currentUserId,
             UpdateCommentRequest request
                                          ) {
-        Comment comment = commentRepository.findById(commentId)
-                .orElseThrow(() -> new ResourceNotFoundException("Comment not found."));
-        // Guard clause: Enforce strict ownership authorization check
-        if (!comment.getAuthor().getId().equals(authenticatedUserId)) {
-            throw new AccessDeniedException("You are not allowed to update this comment.");
-        }
-        // Clean string spaces and mutate state
-        comment.updateContent(request.content().trim());
-        // Save flushing is handled automatically at transaction commit phase
-        return commentRepository.findCommentProjectionById(comment.getId())
-                .map(this::toResponse)
-                .orElseThrow(() -> new ResourceNotFoundException(
-                        "Updated comment could not be loaded."));
+        Comment comment = getComment(commentId);
+        verifyOwnership(comment, currentUserId);
+        comment.updateContent(request.content());
+        return commentMapper.toResponse(comment);
     }
 
+    @Transactional
+    public void deleteComment (
+            UUID commentId,
+            Long currentUserId
+                              ) {
+        Comment comment = getComment(commentId);
+        verifyOwnership(comment, currentUserId);
+        // Hibernate cascades removal to all descendants.
+        commentRepository.delete(comment);
+    }
+
+    public Page<CommentResponse> getStoryComments (
+            UUID storyId,
+            Pageable pageable
+                                                  ) {
+        return commentRepository
+                .findAllByStoryIdAndParentCommentIsNull(storyId, pageable)
+                .map(commentMapper::toResponse);
+    }
+
+    public Page<CommentResponse> getReplies (
+            UUID commentId,
+            Pageable pageable
+                                            ) {
+        // Ensure the parent comment exists.
+        getComment(commentId);
+        return commentRepository
+                .findAllByParentComment_Id(commentId, pageable)
+                .map(commentMapper::toResponse);
+    }
+
+    private User getUser (Long userId) {
+        return userRepository.findById(userId)
+                .orElseThrow(() ->
+                                     new EntityNotFoundException("User not found.")
+                            );
+    }
+
+    private Comment getComment (UUID commentId) {
+        return commentRepository.findById(commentId)
+                .orElseThrow(() ->
+                                     new EntityNotFoundException("Comment not found.")
+                            );
+    }
+
+    private void verifyOwnership (
+            Comment comment,
+            Long currentUserId
+                                 ) {
+        if (!comment.getAuthor().getId().equals(currentUserId)) {
+            throw new AccessDeniedException(
+                    "You are not allowed to modify this comment."
+            );
+        }
+    }
 }

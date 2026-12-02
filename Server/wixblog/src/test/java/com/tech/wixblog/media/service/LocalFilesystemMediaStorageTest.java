@@ -2,7 +2,6 @@ package com.tech.wixblog.media.service;
 
 import com.tech.wixblog.common.exception.BusinessRuleException;
 import com.tech.wixblog.media.config.MediaProperties;
-import com.tech.wixblog.media.support.MediaTestFixtures;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -17,10 +16,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class LocalFilesystemMediaStorageTest {
-
     @TempDir
     Path tempDir;
-
     private LocalFilesystemMediaStorage storage;
 
     @BeforeEach
@@ -35,7 +32,7 @@ class LocalFilesystemMediaStorageTest {
                 java.time.Duration.ofDays(30),
                 java.util.Map.of(),
                 null
-                                  );
+        );
         storage = new LocalFilesystemMediaStorage(properties);
         storage.initialise();
     }
@@ -51,9 +48,7 @@ class LocalFilesystemMediaStorageTest {
     @DisplayName("stores and reads back content, creating intermediate directories")
     void storesContent () throws IOException {
         byte[] content = "hello".getBytes(StandardCharsets.UTF_8);
-
         storage.store("covers/2026/10/abc.png", content);
-
         Path expected = storage.getRoot().resolve("covers/2026/10/abc.png");
         assertThat(Files.readAllBytes(expected)).isEqualTo(content);
         assertThat(storage.exists("covers/2026/10/abc.png")).isTrue();
@@ -63,10 +58,8 @@ class LocalFilesystemMediaStorageTest {
     @DisplayName("delete is idempotent, so a retried cleanup is safe")
     void deleteIsIdempotent () throws IOException {
         storage.store("covers/2026/10/abc.png", new byte[]{1});
-
         storage.delete("covers/2026/10/abc.png");
         storage.delete("covers/2026/10/abc.png");
-
         assertThat(storage.exists("covers/2026/10/abc.png")).isFalse();
     }
 
@@ -96,7 +89,6 @@ class LocalFilesystemMediaStorageTest {
     @DisplayName("leaves no temp part file behind after a successful write")
     void leavesNoTempFiles () throws IOException {
         storage.store("covers/2026/10/abc.png", new byte[]{1, 2, 3});
-
         try (var entries = Files.list(storage.getRoot().resolve("covers/2026/10"))) {
             assertThat(entries.map(p -> p.getFileName().toString()))
                     .containsExactly("abc.png");

@@ -1,4 +1,5 @@
-import { Injectable, computed, signal } from '@angular/core';
+import { inject, Injectable, computed, signal } from '@angular/core';
+import { MyStoriesStore } from '@features/my-stories/data/my-stories.store';
 import { MOCK_POST_DTOS } from '@shared/ui/card/src/lib/mock-posts';
 import type { PostSummary } from '@shared/ui/card/src/lib/post-summary.model';
 
@@ -22,6 +23,8 @@ const toSummary = (d: (typeof MOCK_POST_DTOS)[number]): PostSummary => ({
 
 @Injectable()
 export class StoryStore {
+  /** Lets an authored story resolve from the author's live collection, not just the mock. */
+  private readonly myStories = inject(MyStoriesStore);
   private readonly _story = signal<StoryDetail | null>(null);
   private readonly _status = signal<StoryStatus>('idle');
   private readonly _error = signal<string | null>(null);
@@ -74,7 +77,7 @@ export class StoryStore {
     this._localComments.set([]);
     this._draft.set('');
 
-    const detail = buildStoryDetail(slug);
+    const detail = buildStoryDetail(slug, this.myStories.storyBySlug(slug));
 
     if (!detail) {
       this._story.set(null);

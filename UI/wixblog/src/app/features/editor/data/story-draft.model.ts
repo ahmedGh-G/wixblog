@@ -10,7 +10,12 @@ export interface EditorOutput {
   version?: string;
 }
 
-export type StoryStatus = 'DRAFT' | 'SCHEDULED' | 'PUBLISHED';
+/**
+ * `SUBMITTED` means the author sent it and it is waiting on an admin. It is not `PUBLISHED`
+ * until that happens, so the stored collection status stays `DRAFT` while the editor shows
+ * this to the author.
+ */
+export type StoryStatus = 'DRAFT' | 'SUBMITTED' | 'SCHEDULED' | 'PUBLISHED';
 
 export interface StoryDraft {
   readonly id: string;

@@ -1,47 +1,33 @@
 package com.tech.wixblog.media.controller;
 
 import com.tech.wixblog.common.exception.BusinessRuleException;
+import com.tech.wixblog.common.exception.ContentConflictException;
 import com.tech.wixblog.media.domain.MediaScope;
 import com.tech.wixblog.media.dto.InlineImageUploadResponse;
 import com.tech.wixblog.media.dto.MediaUploadResponse;
 import com.tech.wixblog.media.service.MediaService;
-import com.tech.wixblog.security.AuthenticatedUser;
+import com.tech.wixblog.identity.security.UserDetailsImpl;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.Authentication;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.RequestPart;
-import org.springframework.web.bind.annotation.ResponseStatus;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.net.URI;
 import java.util.UUID;
 
-/**
- * Image upload endpoints.
- * <p>
- * Uploads are deliberately decoupled from resource creation. The client uploads an
- * image, receives a URL, and submits that URL in the JSON body of the ordinary create
- * or update call. This keeps every existing request and response contract intact and
- * means a story can be created before its cover has finished uploading.
- * <p>
- * Validation failures are raised as common exceptions and translated centrally by
- * {@code GlobalExceptionHandler}, so no error handling is duplicated here.
- */
 @Tag(
         name = "Media",
         description = "Image upload and serving. Upload an image, then submit the returned URL "
                 + "as the coverImageUrl or avatarUrl of a story or profile."
-                )
+)
 @SecurityRequirement(name = "bearerAuth")
 @RestController
 @RequestMapping("/media")
@@ -54,7 +40,7 @@ public class MediaController {
             summary = "Upload an image for a cover or avatar",
             description = """
                     Stores an image and returns its descriptor. Submit the returned `url` as the
-                    `coverImageUrl` of a story, or the `avatarUrl` of a profile.
+                    `coverMediaAssetId` of a story, or the `avatarMediaAssetId` of a profile.
 
                     The file is judged by its own bytes, not by the declared Content-Type: the
                     format is detected from the magic number, the image must decode successfully,
@@ -71,7 +57,7 @@ public class MediaController {
             produces = MediaType.APPLICATION_JSON_VALUE
     )
     public ResponseEntity<MediaUploadResponse> uploadImage (
-            Authentication authentication,
+            @AuthenticationPrincipal UserDetailsImpl userDetails,
             @Parameter(description = "Image file. JPEG, PNG or WebP.")
             @RequestPart("file") MultipartFile file,
             @Parameter(
@@ -79,11 +65,9 @@ public class MediaController {
                             + "POST /media/inline-images, which returns an Editor.js block."
             )
             @RequestParam("scope") MediaScope scope
-                                          ) {
+                                                          ) {
         requireNonInlineScope(scope);
-        UUID ownerId = AuthenticatedUser.getId(authentication);
-
-        MediaUploadResponse response = mediaService.store(file, scope, ownerId);
+        MediaUploadResponse response = mediaService.store(file, scope, userDetails.getId());
         return ResponseEntity
                 .created(URI.create(response.url()))
                 .body(response);
@@ -107,20 +91,30 @@ public class MediaController {
     )
     @ResponseStatus(HttpStatus.CREATED)
     public InlineImageUploadResponse uploadInlineImage (
-            Authentication authentication,
+            @AuthenticationPrincipal UserDetailsImpl userDetails,
             @Parameter(description = "Image file. JPEG, PNG, WebP or animated GIF.")
             @RequestPart("file") MultipartFile file
-                                                       ) {
-        UUID ownerId = AuthenticatedUser.getId(authentication);
-        return mediaService.storeInlineImage(file, ownerId);
+                                                         ) {
+        return mediaService.storeInlineImage(file, userDetails.getId());
     }
 
-    /**
-     * {@code INLINE_IMAGE} is only reachable through its dedicated endpoint, so the
-     * response shape for inline images is never confused with the generic one. The value
-     * remains a legal enum constant, hence the explicit rejection rather than relying on
-     * the binder to exclude it.
-     */
+    @Operation(
+            summary = "Delete a media asset",
+            description = """
+                    Retires the asset and removes its file. Refused with 409 when the asset is
+                    still referenced by a story cover, a profile avatar, or an inline image
+                    inside a story body.
+                    """
+    )
+    @DeleteMapping("/{assetId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteAsset (
+            @PathVariable UUID assetId,
+            @AuthenticationPrincipal UserDetailsImpl userDetails
+                            ) {
+        mediaService.deleteAsset(assetId, userDetails.getId());
+    }
+
     private void requireNonInlineScope (MediaScope scope) {
         if (scope == MediaScope.INLINE_IMAGE) {
             throw new BusinessRuleException(
@@ -129,3 +123,6 @@ public class MediaController {
         }
     }
 }
+
+
+
