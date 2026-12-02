@@ -142,7 +142,7 @@ export const routes: Routes = [
       import("./shared/ui/card/src/lib/post-cards.gallery").then((m) => m.PostCardsGallery),
   },
 
-  // "**" is last by definition — it is the fallback for everything unmatched above.
+  // "**" is last by definition ? it is the fallback for everything unmatched above.
   {
     path: "**",
     data: { pageTitle: "Not found" },
