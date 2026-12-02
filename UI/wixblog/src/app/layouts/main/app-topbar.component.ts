@@ -4,7 +4,6 @@ import {
   ElementRef,
   HostListener,
   inject,
-  input,
   output,
   signal,
   viewChild,
@@ -18,7 +17,6 @@ import {
   lucidePenLine,
   lucideSearch,
 } from '@ng-icons/lucide';
-import { HlmAvatarImports } from '@spartan-ng/helm/avatar';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
 import { HlmInputImports } from '@spartan-ng/helm/input';
@@ -27,20 +25,20 @@ import { HlmSidebarService } from '@spartan-ng/helm/sidebar';
 
 import { PATHS } from '@shared/paths';
 
+import { AuthStore } from '@core/auth/auth.store';
+import { ShellStore } from '@core/layout/shell.store';
+
 import { TopbarExplorePopup } from './topbar-explore-popup.component';
-import { UserProfileMenu } from './user-profile-menu.component';
 
 @Component({
-  selector: 'app-topbar',
+  selector: 'app-nav-topbar',
   imports: [
     RouterLink,
     HlmButtonImports,
     HlmInputImports,
-    HlmAvatarImports,
     HlmTooltipImports,
     NgIcon,
     TopbarExplorePopup,
-    UserProfileMenu,
     HlmDropdownMenuImports,
   ],
   providers: [
@@ -53,11 +51,13 @@ import { UserProfileMenu } from './user-profile-menu.component';
     }),
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  styles: `
-    :host {
-      display: contents;
-    }
-  `,
+  styles: [
+    `
+      :host {
+        display: contents;
+      }
+    `,
+  ],
   template: `
     <header
       class="bg-background/95 sticky top-0 z-40 flex h-14 shrink-0 items-center gap-4 border-b border-border px-4 backdrop-blur lg:px-6"
@@ -68,10 +68,10 @@ import { UserProfileMenu } from './user-profile-menu.component';
         size="icon"
         type="button"
         class="-ms-2 text-muted-foreground"
-        [attr.aria-expanded]="sidebar.open()"
+        [attr.aria-expanded]="shell.isSidebarOpen()"
         aria-controls="app-nav-sidebar"
         aria-label="Toggle navigation sidebar"
-        (click)="sidebar.toggleSidebar()"
+        (click)="toggleSidebar()"
       >
         <ng-icon name="lucideMenu" class="size-5" />
       </button>
@@ -146,33 +146,50 @@ import { UserProfileMenu } from './user-profile-menu.component';
           class="ms-1 cursor-pointer rounded-full"
           aria-label="Open user menu"
         >
-          <hlm-avatar size="default">
-            @if (avatarUrl(); as src) {
+          <!-- <hlm-avatar size="default">
+            @if (displayAvatar(); as src) {
               <img hlmAvatarImage [src]="src" alt="" />
             } @else {
-              <span hlmAvatarFallback>A</span>
+              <span hlmAvatarFallback>{{ initial() }}</span>
             }
-          </hlm-avatar>
+          </hlm-avatar>-->
         </button>
 
         <ng-template #menu>
-          <app-user-profile-menu [avatarUrl]="avatarUrl()" />
+          <!-- <app-user-profile-menu />-->
         </ng-template>
       </div>
     </header>
   `,
 })
-export class AppTopbar {
-  readonly avatarUrl = input<string | null>(null);
-
+export class AppNavTopbar {
   readonly queryChange = output<string>();
 
-  protected readonly sidebar = inject(HlmSidebarService);
+  protected readonly auth = inject(AuthStore);
+  protected readonly shell = inject(ShellStore);
   protected readonly searchOpen = signal(false);
   protected readonly query = signal('');
   protected readonly PATHS = PATHS;
+  /* protected readonly initial = computed(() => this.auth.displayName().charAt(0).toUpperCase());
+  protected readonly displayAvatar = computed(() => this.auth.displayAvatar());*/
+
+  private readonly sidebar = inject(HlmSidebarService);
   private readonly router = inject(Router);
   private readonly searchAnchor = viewChild.required<ElementRef<HTMLElement>>('searchAnchor');
+
+  /**
+   * On mobile the sidebar is an offcanvas sheet with its own open flag inside the library,
+   * so the store's desktop flag cannot reach it. Delegating there keeps the sheet's own
+   * dismiss-on-navigate behaviour, which a bare store toggle would bypass.
+   */
+  protected toggleSidebar = () => {
+    if (this.sidebar.isMobile()) {
+      this.sidebar.toggleSidebar();
+      return;
+    }
+
+    this.shell.toggleSidebar();
+  };
 
   protected toggleSearch = (event: MouseEvent) => {
     event.stopPropagation();

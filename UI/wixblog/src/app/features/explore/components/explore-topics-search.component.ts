@@ -2,8 +2,8 @@ import { ChangeDetectionStrategy, Component, computed, input, output } from '@an
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideSearch, lucideX } from '@ng-icons/lucide';
 import { RouterLink } from '@angular/router';
-import { HlmBadgeImports } from '@spartan-ng/helm/badge';
 import { HlmInputGroupImports } from '@spartan-ng/helm/input-group';
+import { TopicPill } from '@shared/components/topic-pill.component';
 
 import {
   EXPLORE_TOPICS_SEARCH_PLACEHOLDER,
@@ -15,15 +15,14 @@ import {
  * Heading + pill search field + recommended row
  * (`prototyping/exploer/exploer-topics-section.png`).
  *
- * The search filters the recommended row in place. It is deliberately not wired to
- * /search â€” a form that navigates nowhere would be worse than one that filters what is
- * already on screen.
+ * Typing filters the recommended row in place. Pressing Enter submits, and the page owns
+ * the navigation to /search — this component stays presentation only.
  */
 import { PATHS } from '@shared/paths';
 
 @Component({
   selector: 'app-explore-topics-search',
-  imports: [RouterLink, NgIcon, HlmBadgeImports, HlmInputGroupImports],
+  imports: [NgIcon, HlmInputGroupImports, TopicPill],
   providers: [provideIcons({ lucideSearch, lucideX })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -44,6 +43,7 @@ import { PATHS } from '@shared/paths';
             [placeholder]="placeholder()"
             [value]="query()"
             (input)="onInput($event)"
+            (keydown.enter)="onSubmit()"
           />
           @if (query()) {
             <button
@@ -62,9 +62,7 @@ import { PATHS } from '@shared/paths';
         <span class="text-sm text-muted-foreground">Recommended:</span>
 
         @for (topic of filtered(); track topic.slug) {
-          <a hlmBadge variant="outline" [routerLink]="topicPath(topic.slug)" class="text-sm">
-            {{ topic.label }}
-          </a>
+          <app-topic-pill [label]="topic.label" [slug]="topic.slug" />
         } @empty {
           <span class="text-sm text-muted-foreground">No topics match "{{ query() }}".</span>
         }
@@ -82,6 +80,8 @@ export class ExploreTopicsSearch {
   /** The page owns the signal; the field reports changes back up. */
   readonly queryChange = output<string>();
   readonly clear = output<void>();
+  /** Enter was pressed; the page decides where that goes. */
+  readonly search = output<string>();
 
   protected readonly filtered = computed(() => {
     const q = this.query().trim().toLowerCase();
@@ -93,4 +93,10 @@ export class ExploreTopicsSearch {
 
   protected onInput = (event: Event) =>
     this.queryChange.emit((event.target as HTMLInputElement).value);
+
+  /** An empty query would land on /search with its own default, so it is ignored here. */
+  protected onSubmit() {
+    const query = this.query().trim();
+    if (query) this.search.emit(query);
+  }
 }

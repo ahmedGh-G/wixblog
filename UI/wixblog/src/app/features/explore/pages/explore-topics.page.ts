@@ -1,4 +1,7 @@
-import { ChangeDetectionStrategy, Component, computed, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { Router } from '@angular/router';
+
+import { PATHS } from '@shared/paths';
 
 import { ExploreFooter } from '../components/explore-footer.component';
 import { ExploreSuggestEdit } from '../components/explore-suggest-edit.component';
@@ -6,7 +9,6 @@ import { ExploreTaxonomyGrid } from '../components/explore-taxonomy-grid.compone
 import { ExploreTopicsBar } from '../components/explore-topics-bar.component';
 import { ExploreTopicsSearch } from '../components/explore-topics-search.component';
 import { EXPLORE_TAXONOMY } from '../data/explore-taxonomy.data';
-import { filterTaxonomy } from '../data/explore-taxonomy.filter';
 
 /**
  * `/explore-topics` â€” see EXPLORE_ROUTES in ../explore.routes.ts.
@@ -22,7 +24,8 @@ import { filterTaxonomy } from '../data/explore-taxonomy.filter';
  * the content box measured off `explore-topics-fullpage.png`. `max-w` plus `mx-auto`
  * keeps it fluid: it fills narrower viewports and centers on wider ones.
  *
- * The search query lives here so the field and the taxonomy grid filter off one signal.
+ * The query lives here to feed the search field only: the taxonomy grid is not filtered by
+ * it, since searching now belongs to /search. Submitting lands on the Topics tab there.
  */
 @Component({
   selector: 'app-explore-topics-page',
@@ -42,17 +45,14 @@ import { filterTaxonomy } from '../data/explore-taxonomy.filter';
         class="mt-14 block"
         [query]="query()"
         (queryChange)="query.set($event)"
+        (search)="runSearch($event)"
         (clear)="query.set('')"
       />
 
       <hr class="border-border mx-auto mt-14 w-full max-w-[1080px]" />
 
       <div class="mx-auto w-full max-w-[1080px]">
-        <app-explore-taxonomy-grid
-          class="mt-12 block"
-          [categories]="filtered()"
-          [query]="query()"
-        />
+        <app-explore-taxonomy-grid class="mt-12 block" [categories]="categories" />
 
         <app-explore-suggest-edit class="mt-14 block" />
       </div>
@@ -63,7 +63,14 @@ import { filterTaxonomy } from '../data/explore-taxonomy.filter';
   styles: [],
 })
 export class ExploreTopicsPage {
+  /** Held only to feed the search field; the grid below is not filtered by it. */
   protected readonly query = signal('');
 
-  protected readonly filtered = computed(() => filterTaxonomy(EXPLORE_TAXONOMY, this.query()));
+  protected readonly categories = EXPLORE_TAXONOMY;
+
+  private readonly router = inject(Router);
+
+  protected runSearch(query: string) {
+    void this.router.navigate([PATHS.search, 'topics'], { queryParams: { q: query } });
+  }
 }

@@ -1,18 +1,45 @@
 <!doctype html>
 <html lang="en">
-<head>
-  <meta charset="utf-8">
-  <title>Wixblog</title>
-  <base href="/">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <link rel="icon" type="image/x-icon" href="favicon.ico">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link
-    href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&display=swap"
-    rel="stylesheet">
-</head>
-<body>
-  <app-root></app-root>
-</body>
+  <head>
+    <meta charset="utf-8" />
+    <title>Wixblog</title>
+    <base href="/" />
+    <meta content="width=device-width, initial-scale=1" name="viewport" />
+    <link href="favicon.ico" rel="icon" type="image/x-icon" />
+    <link href="https://fonts.googleapis.com" rel="preconnect" />
+    <link crossorigin href="https://fonts.gstatic.com" rel="preconnect" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      #app-init-splash {
+        position: fixed;
+        inset: 0;
+        background: var(--background, #1a1a2e);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        transition: opacity 0.4s ease-out;
+        z-index: 9999;
+        color: white;
+      }
+
+      #app-init-splash.fade-out {
+        opacity: 0;
+        pointer-events: none;
+      }
+
+      #app-init-splash img {
+        max-width: 80px;
+        max-height: 80px;
+      }
+    </style>
+  </head>
+  <body>
+    <!--  <div id="app-init-splash">
+      <img alt="Application loader" src="/loading/loading.svg" />
+    </div>-->
+    <app-root></app-root>
+  </body>
 </html>

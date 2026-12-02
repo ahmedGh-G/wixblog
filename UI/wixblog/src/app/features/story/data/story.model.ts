@@ -64,4 +64,9 @@ export interface StoryDetail {
   comments: StoryComment[];
   moreFromAuthor: string[];
   similarStories: string[];
+  /**
+   * Absent for the public feed mocks. Authored stories resolve here too, and a draft has
+   * no public page, so the detail page needs to say which one it is showing.
+   */
+  status?: 'DRAFT' | 'SUBMITTED' | 'PUBLISHED';
 }

@@ -1,6 +1,7 @@
-import { ChangeDetectionStrategy, Component, computed, inject, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, output } from '@angular/core';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideBell, lucideEllipsis } from '@ng-icons/lucide';
+import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
 
 import { EditorStateService } from '../services/editor-state.service';
 
@@ -12,7 +13,7 @@ import { EditorStateService } from '../services/editor-state.service';
  */
 @Component({
   selector: 'app-editor-topbar',
-  imports: [NgIcon],
+  imports: [NgIcon, HlmDropdownMenuImports],
   providers: [provideIcons({ lucideEllipsis, lucideBell })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -32,7 +33,9 @@ import { EditorStateService } from '../services/editor-state.service';
       <div class="flex flex-1 items-center justify-end gap-4">
         <button
           type="button"
-          class="bg-brand text-brand-foreground hover:bg-brand/90 rounded-full px-4 py-1.5 text-sm font-semibold transition-colors"
+          class="bg-brand text-brand-foreground hover:bg-brand/90 rounded-full px-4 py-1.5 text-sm font-semibold transition-colors disabled:pointer-events-none disabled:opacity-50"
+          [disabled]="publishDisabled()"
+          [attr.title]="publishDisabledReason()"
           (click)="publish.emit()"
         >
           Publish
@@ -41,10 +44,19 @@ import { EditorStateService } from '../services/editor-state.service';
         <button
           type="button"
           class="text-muted-foreground hover:text-foreground rounded-full p-2 transition-colors"
+          [hlmDropdownMenuTrigger]="moreMenu"
           aria-label="More options"
         >
           <ng-icon name="lucideEllipsis" class="size-5" />
         </button>
+
+        <ng-template #moreMenu>
+          <div hlmDropdownMenu class="min-w-52">
+            <button hlmDropdownMenuItem type="button" (click)="changeCoverImage.emit()">
+              Change cover image
+            </button>
+          </div>
+        </ng-template>
 
         <button
           type="button"
@@ -64,10 +76,22 @@ import { EditorStateService } from '../services/editor-state.service';
 })
 export class EditorTopbar {
   readonly publish = output<void>();
+  readonly changeCoverImage = output<void>();
+  /** Set by the layout, which owns the draft and knows whether it can be published. */
+  readonly publishDisabled = input(false);
+  /** Why the button is greyed out, so the state is not a dead end for the author. */
+  readonly publishDisabledReason = input<string | null>(null);
   protected readonly state = inject(EditorStateService);
-  protected readonly statusLabel = computed(() =>
-    this.state.status() === 'DRAFT' ? 'Draft' : 'Published',
-  );
+  protected readonly statusLabel = computed(() => {
+    switch (this.state.status()) {
+      case 'DRAFT':
+        return 'Draft';
+      case 'SUBMITTED':
+        return 'Submitted';
+      default:
+        return 'Published';
+    }
+  });
 
   protected readonly saveLabel = computed(() => {
     switch (this.state.saveStatus()) {

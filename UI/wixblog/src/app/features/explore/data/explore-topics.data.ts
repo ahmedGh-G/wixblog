@@ -5,19 +5,12 @@ export interface ExploreTopic {
 }
 
 /**
- * The pill bar, left to right. `isActive` marks the current section — "Explore topics"
- * is the page itself, so it is the only active entry here.
+ * Horizontal pill bar (topics-bar.png). The first entry, "Explore topics", is the page
+ * itself: the bar renders index 0 as the active pill and everything after it as a link,
+ * so the data does not need to repeat that state.
  */
-export interface ExploreTopicBarItem extends ExploreTopic {
-  readonly isActive?: boolean;
-}
-
-/**
- * Horizontal pill bar (topics-bar.png). "Explore topics" leads as the active pill,
- * then the browseable topics.
- */
-export const EXPLORE_TOPIC_BAR_ITEMS: readonly ExploreTopicBarItem[] = [
-  { label: 'Explore topics', slug: '', isActive: true },
+export const EXPLORE_TOPIC_BAR_ITEMS: readonly ExploreTopic[] = [
+  { label: 'Explore topics', slug: '' },
   { label: 'Media', slug: 'media' },
   { label: 'Software Development', slug: 'software-development' },
   { label: 'Life', slug: 'life' },
@@ -29,6 +22,29 @@ export const EXPLORE_TOPIC_BAR_ITEMS: readonly ExploreTopicBarItem[] = [
   { label: 'Design', slug: 'design' },
   { label: 'Writing', slug: 'writing' },
   { label: 'Business', slug: 'business' },
+  { label: 'Politics', slug: 'politics' },
+  { label: 'Politics', slug: 'politics' },
+  { label: 'Life', slug: 'life' },
+  { label: 'Culture', slug: 'culture' },
+  { label: 'Technology', slug: 'technology' },
+  { label: 'Society', slug: 'society' },
+  { label: 'World', slug: 'world' },
+  { label: 'Self Improvement', slug: 'self-improvement' },
+  { label: 'Design', slug: 'design' },
+  { label: 'Writing', slug: 'writing' },
+  { label: 'Business', slug: 'business' },
+  { label: 'Politics', slug: 'politics' },
+  { label: 'Politics', slug: 'politics' },
+  { label: 'Life', slug: 'life' },
+  { label: 'Culture', slug: 'culture' },
+  { label: 'Technology', slug: 'technology' },
+  { label: 'Society', slug: 'society' },
+  { label: 'World', slug: 'world' },
+  { label: 'Self Improvement', slug: 'self-improvement' },
+  { label: 'Design', slug: 'design' },
+  { label: 'Writing', slug: 'writing' },
+  { label: 'Business', slug: 'business' },
+  { label: 'Politics', slug: 'politics' },
   { label: 'Politics', slug: 'politics' },
   { label: 'Health', slug: 'health' },
 ];

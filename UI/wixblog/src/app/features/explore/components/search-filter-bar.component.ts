@@ -1,13 +1,12 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 
-export type SearchTab = 'stories' | 'people' | 'publications' | 'topics' | 'lists';
+import { SEARCH_TABS, type SearchTab } from '../data/search.data';
 
 /**
  * `prototyping/explore/search/search-results-filter-bar.png`
  *
- * Stories / People / Publications / Topics / Lists with the active tab underlined.
- * Only Stories renders results for now; the other tabs carry the active state but have
- * no result pages built yet.
+ * Stories / People / Publications / Topics / Lists with the active tab underlined. The bar
+ * only reports the choice; the page navigates, so the URL is what actually marks the tab.
  */
 @Component({
   selector: 'app-search-filter-bar',
@@ -39,11 +38,5 @@ export class SearchFilterBar {
   readonly active = input.required<SearchTab>();
   readonly activeChange = output<SearchTab>();
 
-  protected readonly tabs: readonly { id: SearchTab; label: string }[] = [
-    { id: 'stories', label: 'Stories' },
-    { id: 'people', label: 'People' },
-    { id: 'publications', label: 'Publications' },
-    { id: 'topics', label: 'Topics' },
-    { id: 'lists', label: 'Lists' },
-  ];
+  protected readonly tabs = SEARCH_TABS;
 }

@@ -1,4 +1,7 @@
-import { Injectable, signal } from '@angular/core';
+import { inject, Injectable, signal } from '@angular/core';
+
+import { MyStoriesStore } from '@features/my-stories/data/my-stories.store';
+import { SEEDED_STORIES } from '@features/my-stories/data/story-library';
 
 import type { EditorBlock, EditorOutput, StoryDraft, StoryStatus } from '../data/story-draft.model';
 
@@ -50,36 +53,91 @@ const MAX_TITLE = 140;
  * HttpClient later is a change to each method body, not to any caller. Note that
  * `provideHttpClient` is not registered in app.config.ts, so real transport would need
  * that added first.
+ *
+ * The two image methods return the user's real file, encoded as a data: URL. That is
+ * larger than a hosted image and shares the storage quota, but it survives a reload,
+ * which an object URL does not.
  */
 @Injectable({ providedIn: 'root' })
 export class EditorApiService {
   readonly lastDraft = signal<StoryResponse | null>(null);
+  private readonly myStories = inject(MyStoriesStore);
   private counter = 0;
 
-  uploadCoverImage(file: File): Promise<CoverUploadResponse> {
-    return this.simulate(() => ({
-      coverImageUrl: `https://picsum.photos/seed/${encodeURIComponent(file.name)}/1600/900`,
-      fileName: file.name,
-      bytes: file.size,
-    }));
+  /** Inlined rather than stored remotely, so the authored collection can be serialized. */
+  private readAsDataUrl(file: File): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(file);
+    });
   }
 
-  uploadInlineImage(file: File): Promise<InlineImageResponse> {
-    return this.simulate(() => {
-      const blockId = this.nextId('block');
-      return {
-        blockId,
-        block: {
-          id: blockId,
-          type: 'image',
-          data: {
-            file: { url: `https://picsum.photos/seed/${encodeURIComponent(file.name)}/1200/800` },
-            caption: file.name.replace(/\.[^.]+$/, ''),
-            withBorder: false,
-          },
+  async uploadCoverImage(file: File): Promise<CoverUploadResponse> {
+    const coverImageUrl = await this.readAsDataUrl(file);
+    return { coverImageUrl, fileName: file.name, bytes: file.size };
+  }
+
+  async uploadInlineImage(file: File): Promise<InlineImageResponse> {
+    const url = await this.readAsDataUrl(file);
+    const blockId = this.nextId('block');
+    return {
+      blockId,
+      block: {
+        id: blockId,
+        type: 'image',
+        data: {
+          file: { url },
+          caption: file.name.replace(/\.[^.]+$/, ''),
+          withBorder: false,
         },
-      };
-    });
+      },
+    };
+  }
+
+  /**
+   * Kept so the existing call sites still compile. Data: URLs carry no blob handle, so
+   * there is nothing left to release and this is deliberately a no-op.
+   */
+  releaseObjectUrl(_url: string | null) {}
+
+  /** GET /stories/:id — used when opening an existing story for editing. */
+  loadStory(id: string): Promise<StoryDraft> {
+    // The author's own collection is consulted first, since a story they just submitted
+    // exists only there; the constant is the fallback for rows that were never touched.
+    const story =
+      this.myStories.storyById(id) ?? SEEDED_STORIES.find((s) => s.id === id);
+    if (!story) return Promise.reject(new Error('Story not found.'));
+
+    return this.simulate(() => ({
+      id: story.id,
+      title: story.title,
+      // Authored stories carry their real blocks. Only the seeded fixtures have none, and
+      // for those a placeholder body keeps the editor from opening completely empty.
+      content: {
+        time: Date.now(),
+        blocks:
+          story.blocks.length > 0
+            ? story.blocks.map((b) => ({ id: b.id, type: b.type, data: b.data }))
+            : [
+                {
+                  id: `${story.id}-b1`,
+                  type: 'paragraph',
+                  data: { text: `Editing "${story.title}" — last updated ${story.updatedAt}.` },
+                },
+              ],
+      },
+      subTitle: '',
+      // Object URLs do not survive a reload, so a stored cover falls back to the remote
+      // thumbnail. releaseObjectUrl ignores it since this service never created it.
+      coverImageUrl: story.thumbnailUrl,
+      topics: [],
+      status: story.status === 'PUBLISHED' ? 'PUBLISHED' : 'DRAFT',
+      scheduledAt: null,
+      categorySlug: null,
+      publicationSlug: story.publication,
+    }));
   }
 
   /** PUT /stories/:id — the debounced autosave target. */
@@ -89,7 +147,12 @@ export class EditorApiService {
 
   /** POST /stories/:id/publish */
   publishStory(id: string, metadata: Partial<StoryDraft>): Promise<StoryResponse> {
-    return this.simulate(() => this.toResponse({ ...this.blank(id), ...metadata }, 'PUBLISHED'));
+    return this.simulate(() =>
+      this.toResponse({ ...this.blank(id), ...metadata }, 'PUBLISHED'),
+    ).then((response) => {
+      console.log('Story published successfully!', response);
+      return response; // Make sure to return the response so the chain doesn't break
+    });
   }
 
   /** GET /topics?query= */
