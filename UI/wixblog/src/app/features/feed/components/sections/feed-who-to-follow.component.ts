@@ -1,60 +1,31 @@
 import { ChangeDetectionStrategy, Component, input, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
-import { HlmAvatarImports } from '@spartan-ng/helm/avatar';
-import { HlmButtonImports } from '@spartan-ng/helm/button';
-import { HlmItemImports } from '@spartan-ng/helm/item';
+
+import { PersonCard } from '@shared/components/person-card.component';
 
 import { SUGGESTED_AUTHORS, type SuggestedAuthor } from '../../data/feed-ui.data';
 import { FeedDiscoverHeading } from './feed-discover-heading.component';
 
-/** "Who to follow": 32px avatar, bold name, 2-line tagline, Follow pill. */
+/** "Who to follow": small variant of the shared person card. */
 @Component({
   selector: 'app-feed-who-to-follow',
-  imports: [FeedDiscoverHeading, HlmAvatarImports, HlmButtonImports, HlmItemImports, RouterLink],
+  imports: [FeedDiscoverHeading, PersonCard],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section>
       <app-feed-discover-heading title="Who to follow" action="See more suggestions" />
 
-      <hlm-item-group>
+      <div class="flex flex-col gap-4">
         @for (author of authors(); track author.name) {
-          <hlm-item size="sm">
-            <hlm-item-media>
-              <hlm-avatar size="default" class="size-8">
-                @if (author.avatarUrl; as src) {
-                  <img hlmAvatarImage [src]="src" alt="" />
-                } @else {
-                  <span hlmAvatarFallback class="text-xs">{{ author.name.charAt(0) }}</span>
-                }
-              </hlm-avatar>
-            </hlm-item-media>
-
-            <hlm-item-content>
-              <hlm-item-title>
-                <a routerLink="/" class="text-[13px] font-bold hover:underline">{{
-                  author.name
-                }}</a>
-              </hlm-item-title>
-              <hlm-item-description class="line-clamp-2 text-xs leading-relaxed">
-                {{ author.tagline }}
-              </hlm-item-description>
-            </hlm-item-content>
-
-            <hlm-item-actions>
-              <button
-                hlmBtn
-                [variant]="isFollowing(author) ? 'outline' : 'default'"
-                size="xs"
-                type="button"
-                class="shrink-0 rounded-4xl px-3"
-                (click)="toggle(author)"
-              >
-                {{ isFollowing(author) ? 'Following' : 'Follow' }}
-              </button>
-            </hlm-item-actions>
-          </hlm-item>
+          <app-person-card
+            size="sm"
+            [name]="author.name"
+            [blurb]="author.tagline"
+            [avatarUrl]="author.avatarUrl"
+            [following]="isFollowing(author)"
+            (followToggle)="toggle(author)"
+          />
         }
-      </hlm-item-group>
+      </div>
     </section>
   `,
   styles: [],

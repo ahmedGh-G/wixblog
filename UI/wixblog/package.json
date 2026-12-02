@@ -7,7 +7,8 @@
     "build": "ng build",
     "watch": "ng build --watch --configuration development",
     "test": "ng test",
-    "serve:ssr:wixblog": "node dist/wixblog/server/server.mjs"
+    "serve:ssr:wixblog": "node dist/wixblog/server/server.mjs",
+    "openapi:gen": "ng-openapi-gen --input src/app/core/network/openapi/openapi.json --output src/app/core/service/api"
   },
   "private": true,
   "packageManager": "npm@11.4.2",
@@ -37,6 +38,7 @@
     "@editorjs/warning": "^1.4.1",
     "@ng-icons/core": "^32.2.0",
     "@ng-icons/lucide": "^32.2.0",
+    "@ngrx/signals": "^22.0.1",
     "@spartan-ng/brain": "^1.6.0",
     "@tailwindcss/postcss": "^4.3.3",
     "@tanstack/angular-charts": "0.16.0",
@@ -46,6 +48,7 @@
     "embla-carousel": ">=8.0.0 <9.0.0",
     "embla-carousel-angular": "^22.0.0",
     "express": "^5.1.0",
+    "ng-openapi-gen": "^1.1.0",
     "ngx-scrollbar": "^19.1.5",
     "postcss": "^8.5.29",
     "rxjs": "~7.8.0",

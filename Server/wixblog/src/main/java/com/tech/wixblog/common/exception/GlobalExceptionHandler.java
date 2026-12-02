@@ -1,5 +1,7 @@
 package com.tech.wixblog.common.exception;
 
+import jakarta.persistence.EntityNotFoundException;
+import jakarta.persistence.OptimisticLockException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
@@ -9,21 +11,26 @@ import org.springframework.data.core.PropertyReferenceException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authorization.AuthorizationDeniedException;
 import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
+import org.springframework.security.authentication.DisabledException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.servlet.NoHandlerFoundException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.time.Instant;
 import java.util.List;
@@ -54,14 +61,70 @@ public class GlobalExceptionHandler {
                          );
     }
 
+    @ExceptionHandler(value = TokenRefreshException.class)
+    @ResponseStatus(HttpStatus.FORBIDDEN)
+    public ResponseEntity<ApiError> handleTokenRefreshException (TokenRefreshException ex,
+                                                                 HttpServletRequest request) {
+        return
+                buildError(
+                        HttpStatus.FORBIDDEN,
+                        ex.getMessage(),
+                        request,
+                        List.of()
+                          );
+    }
+
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<ApiError> handleDataIntegrityViolation (
             DataIntegrityViolationException exception,
             HttpServletRequest request
-                                                       ) {
+                                                                 ) {
         return buildError(
                 HttpStatus.CONFLICT,
                 "The request conflicts with the current state of the resource.",
+                request,
+                List.of()
+                         );
+    }
+
+    /**
+     * Raised by the domain services when a write would duplicate a unique business
+     * key: a second story with the same slug, a tag name that already exists, a
+     * follow request that already exists. The message explains the conflict, so it
+     * is surfaced verbatim rather than replaced by a generic string.
+     */
+    @ExceptionHandler(ContentConflictException.class)
+    public ResponseEntity<ApiError> handleContentConflict (
+            ContentConflictException exception,
+            HttpServletRequest request
+                                                     ) {
+        return buildError(
+                HttpStatus.CONFLICT,
+                exception.getMessage(),
+                request,
+                List.of()
+                         );
+    }
+
+    /**
+     * Optimistic locking failure: two requests loaded the same row, and the second
+     * write was rejected because the version had moved on.
+     * <p>
+     * This is a conflict rather than a server error. The client held a stale copy,
+     * so the honest answer is {@code 409} plus a hint to re-read, not a {@code 500}
+     * that suggests the request itself was malformed.
+     */
+    @ExceptionHandler({
+            ObjectOptimisticLockingFailureException.class,
+            OptimisticLockException.class
+    })
+    public ResponseEntity<ApiError> handleOptimisticLocking (
+            Exception exception,
+            HttpServletRequest request
+                                           ) {
+        return buildError(
+                HttpStatus.CONFLICT,
+                "The resource was modified by another request. Re-read it and try again.",
                 request,
                 List.of()
                          );
@@ -75,10 +138,73 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiError> handleNotFound (
             ResourceNotFoundException exception,
             HttpServletRequest request
-                                          ) {
+                                                   ) {
         return buildError(
                 HttpStatus.NOT_FOUND,
                 exception.getMessage(),
+                request,
+                List.of()
+                         );
+    }
+
+    /**
+     * The module-level "no such story / category / tag / comment" signal.
+     * <p>
+     * Kept distinct from {@link ResourceNotFoundException} so the two vocabularies
+     * stay legible, but it maps to the same status: the client asked for a resource
+     * that does not exist.
+     */
+    @ExceptionHandler(ContentNotFoundException.class)
+    public ResponseEntity<ApiError> handleContentNotFound (
+            ContentNotFoundException exception,
+            HttpServletRequest request
+                                                      ) {
+        return buildError(
+                HttpStatus.NOT_FOUND,
+                exception.getMessage(),
+                request,
+                List.of()
+                         );
+    }
+
+    /**
+     * Raised by {@code EntityManager.getReference}/{@code findById} paths when a
+     * referenced row is absent. It is a missing resource, not a server fault.
+     */
+    @ExceptionHandler(EntityNotFoundException.class)
+    public ResponseEntity<ApiError> handleEntityNotFound (
+            EntityNotFoundException exception,
+            HttpServletRequest request
+                                                 ) {
+        return buildError(
+                HttpStatus.NOT_FOUND,
+                exception.getMessage() == null
+                        ? "The requested resource does not exist."
+                        : exception.getMessage(),
+                request,
+                List.of()
+                         );
+    }
+
+    /**
+     * Spring Security's "no such user".
+     * <p>
+     * {@code UsernameNotFoundException} extends {@code AuthenticationException}, so
+     * without this handler it would be reported as {@code 401 Unauthorized} by the
+     * authentication mapping. That is the wrong answer: nobody failed to prove who
+     * they are, the account simply does not exist. A more specific handler wins over
+     * the broader one, so this reports {@code 404}.
+     */
+    @ExceptionHandler(UsernameNotFoundException.class)
+    public ResponseEntity<ApiError> handleUsernameNotFound (
+            UsernameNotFoundException exception,
+            HttpServletRequest request
+                                                   ) {
+        return buildError(
+                HttpStatus.NOT_FOUND,
+                exception.getMessage() == null
+                        ? "The requested user does not exist."
+                        : exception.getMessage(),
                 request,
                 List.of()
                          );
@@ -88,10 +214,33 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiError> handleNoHandler (
             NoHandlerFoundException exception,
             HttpServletRequest request
-                                          ) {
+                                                    ) {
         return buildError(
                 HttpStatus.NOT_FOUND,
                 "No endpoint " + exception.getHttpMethod() + " " + exception.getRequestURL(),
+                request,
+                List.of()
+                         );
+    }
+
+    /**
+     * Spring Framework 6.1+ routes a request for an unmapped path to the static
+     * resource handler, which reports the miss as
+     * {@link org.springframework.web.servlet.resource.NoResourceFoundException}
+     * rather than as {@link NoHandlerFoundException}.
+     * <p>
+     * Without this mapping every typo in a URL produced a {@code 500}, telling the
+     * client the server broke when the truth is simply that the endpoint does not
+     * exist.
+     */
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<ApiError> handleNoResourceFound (
+            NoResourceFoundException exception,
+            HttpServletRequest request
+                                                     ) {
+        return buildError(
+                HttpStatus.NOT_FOUND,
+                "No endpoint " + exception.getHttpMethod() + " " + request.getRequestURI(),
                 request,
                 List.of()
                          );
@@ -105,10 +254,55 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiError> handleBusinessRule (
             BusinessRuleException exception,
             HttpServletRequest request
-                                         ) {
+                                                       ) {
         return buildError(
                 HttpStatus.UNPROCESSABLE_ENTITY,
                 exception.getMessage(),
+                request,
+                List.of()
+                         );
+    }
+
+    /**
+     * The resource exists and the request is well formed, but the operation is not
+     * legal in the resource's current state: approving a story that is not in
+     * review, accepting a follow that is not pending, publishing a draft that has
+     * no cover image.
+     * <p>
+     * {@code 422} rather than {@code 409}: nothing conflicts with the server's
+     * state, the client's intent is simply unprocessable right now.
+     */
+    @ExceptionHandler(InvalidContentStateException.class)
+    public ResponseEntity<ApiError> handleInvalidContentState (
+            InvalidContentStateException exception,
+            HttpServletRequest request
+                                                        ) {
+        return buildError(
+                HttpStatus.UNPROCESSABLE_ENTITY,
+                exception.getMessage(),
+                request,
+                List.of()
+                         );
+    }
+
+    /**
+     * The domain objects signal "this transition is not allowed" with
+     * {@code IllegalStateException}: a follow that is already accepted cannot be
+     * accepted again, a story that already carries five tags cannot take a sixth.
+     * <p>
+     * Those are business-rule violations, so they belong with the other
+     * {@code 422}s rather than falling through to the catch-all as a {@code 500}.
+     */
+    @ExceptionHandler(IllegalStateException.class)
+    public ResponseEntity<ApiError> handleIllegalState (
+            IllegalStateException exception,
+            HttpServletRequest request
+                                             ) {
+        return buildError(
+                HttpStatus.UNPROCESSABLE_ENTITY,
+                exception.getMessage() == null
+                        ? "The operation is not allowed in the current state of the resource."
+                        : exception.getMessage(),
                 request,
                 List.of()
                          );
@@ -122,7 +316,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiError> handleInvalidRequest (
             InvalidRequestException exception,
             HttpServletRequest request
-                                             ) {
+                                                         ) {
         return buildError(
                 HttpStatus.BAD_REQUEST,
                 exception.getMessage(),
@@ -135,7 +329,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiError> handleUnsupportedMedia (
             UnsupportedMediaException exception,
             HttpServletRequest request
-                                            ) {
+                                                           ) {
         return buildError(
                 HttpStatus.UNSUPPORTED_MEDIA_TYPE,
                 exception.getMessage(),
@@ -148,7 +342,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiError> handleMediaTypeNotSupported (
             HttpMediaTypeNotSupportedException exception,
             HttpServletRequest request
-                                               ) {
+                                                                ) {
         return buildError(
                 HttpStatus.UNSUPPORTED_MEDIA_TYPE,
                 "Content type " + exception.getContentType() + " is not supported by this endpoint.",
@@ -161,7 +355,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiError> handlePayloadTooLarge (
             PayloadTooLargeException exception,
             HttpServletRequest request
-                                           ) {
+                                                          ) {
         return buildError(
                 HttpStatus.PAYLOAD_TOO_LARGE,
                 exception.getMessage(),
@@ -174,7 +368,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiError> handleMaxUploadSizeExceeded (
             MaxUploadSizeExceededException exception,
             HttpServletRequest request
-                                               ) {
+                                                                ) {
         return buildError(
                 HttpStatus.PAYLOAD_TOO_LARGE,
                 "The uploaded file exceeds the maximum request size allowed by the server.",
@@ -192,7 +386,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiError> handleMultipart (
             MultipartException exception,
             HttpServletRequest request
-                                         ) {
+                                                    ) {
         return buildError(
                 HttpStatus.BAD_REQUEST,
                 "The multipart request could not be parsed.",
@@ -205,7 +399,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiError> handleMissingPart (
             MissingServletRequestPartException exception,
             HttpServletRequest request
-                                           ) {
+                                                      ) {
         return buildError(
                 HttpStatus.BAD_REQUEST,
                 "Required file part '" + exception.getRequestPartName() + "' is missing.",
@@ -249,14 +443,14 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiError> handleConstraintViolation (
             ConstraintViolationException exception,
             HttpServletRequest request
-                                               ) {
+                                                              ) {
         List<ApiError.FieldError> fields =
                 exception.getConstraintViolations()
                         .stream()
                         .map(violation ->
                                      new ApiError.FieldError(
                                              lastNode(violation.getPropertyPath()
-                                                                         .toString()),
+                                                              .toString()),
                                              violation.getMessage()
                                      )
                             )
@@ -273,7 +467,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiError> handleMissingParameter (
             MissingServletRequestParameterException exception,
             HttpServletRequest request
-                                                   ) {
+                                                           ) {
         return buildError(
                 HttpStatus.BAD_REQUEST,
                 "Required parameter '" + exception.getParameterName() + "' is missing.",
@@ -293,7 +487,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiError> handleTypeMismatch (
             MethodArgumentTypeMismatchException exception,
             HttpServletRequest request
-                                            ) {
+                                                       ) {
         return buildError(
                 HttpStatus.BAD_REQUEST,
                 "Parameter '" + exception.getName() + "' has an invalid value.",
@@ -312,7 +506,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiError> handleUnreadable (
             Exception exception,
             HttpServletRequest request
-                                         ) {
+                                                     ) {
         return buildError(
                 HttpStatus.BAD_REQUEST,
                 "The request body or parameters could not be read.",
@@ -335,7 +529,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiError> handleIllegalArgument (
             IllegalArgumentException exception,
             HttpServletRequest request
-                                             ) {
+                                                          ) {
         return buildError(
                 HttpStatus.BAD_REQUEST,
                 exception.getMessage(),
@@ -348,7 +542,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiError> handleInvalidSortProperty (
             PropertyReferenceException exception,
             HttpServletRequest request
-                                                ) {
+                                                              ) {
         return buildError(
                 HttpStatus.BAD_REQUEST,
                 "Invalid sorting property provided.",
@@ -367,7 +561,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiError> handleMethodNotSupported (
             HttpRequestMethodNotSupportedException exception,
             HttpServletRequest request
-                                                ) {
+                                                             ) {
         return buildError(
                 HttpStatus.METHOD_NOT_ALLOWED,
                 "HTTP method " + exception.getMethod()
@@ -385,7 +579,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiError> handleBadCredentials (
             BadCredentialsException exception,
             HttpServletRequest request
-                                                     ) {
+                                                         ) {
         return buildError(
                 HttpStatus.UNAUTHORIZED,
                 "Invalid email or password.",
@@ -398,10 +592,54 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiError> handleAuthentication (
             AuthenticationException exception,
             HttpServletRequest request
-                                         ) {
+                                                         ) {
         return buildError(
                 HttpStatus.UNAUTHORIZED,
                 "Authentication is required to access this resource.",
+                request,
+                List.of()
+                         );
+    }
+
+    /**
+     * The account exists but has been suspended or deactivated.
+     * <p>
+     * Spring Security raises this when the credentials were correct but the
+     * account is not enabled. The generic authentication handler would report it
+     * as "authentication is required", which sends the caller looking for a
+     * missing token when the real problem is the state of their account.
+     */
+    @ExceptionHandler(DisabledException.class)
+    public ResponseEntity<ApiError> handleDisabledAccount (
+            DisabledException exception,
+            HttpServletRequest request
+                                                    ) {
+        return buildError(
+                HttpStatus.UNAUTHORIZED,
+                "This account is not active. Contact an administrator.",
+                request,
+                List.of()
+                         );
+    }
+
+    /**
+     * The caller is authenticated but is not allowed to perform this operation on
+     * this resource: deleting a comment that belongs to somebody else, reviewing a
+     * story without the admin role, mutating a media asset that belongs to another
+     * user.
+     * <p>
+     * Distinct from {@code AccessDeniedException}, which is what Spring Security
+     * itself raises. This one carries a message that explains which rule was
+     * broken, so it is surfaced verbatim.
+     */
+    @ExceptionHandler(ContentForbiddenException.class)
+    public ResponseEntity<ApiError> handleContentForbidden (
+            ContentForbiddenException exception,
+            HttpServletRequest request
+                                                     ) {
+        return buildError(
+                HttpStatus.FORBIDDEN,
+                exception.getMessage(),
                 request,
                 List.of()
                          );
@@ -411,7 +649,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiError> handleAccessDenied (
             AuthorizationDeniedException exception,
             HttpServletRequest request
-                                         ) {
+                                                       ) {
         return buildError(
                 HttpStatus.FORBIDDEN,
                 "Access denied.",
@@ -434,7 +672,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiError> handleAccessDeniedException (
             AccessDeniedException exception,
             HttpServletRequest request
-                                          ) {
+                                                                ) {
         return buildError(
                 HttpStatus.FORBIDDEN,
                 "Access denied.",
@@ -464,8 +702,9 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiError> handleUnexpected (
             Exception exception,
             HttpServletRequest request
-                                   ) {
-        log.error("Unhandled exception for {} {}", request.getMethod(), request.getRequestURI(), exception);
+                                                     ) {
+        log.error("Unhandled exception for {} {}", request.getMethod(), request.getRequestURI(),
+                  exception);
         return buildError(
                 HttpStatus.INTERNAL_SERVER_ERROR,
                 "An unexpected error occurred while processing the request.",
@@ -480,7 +719,7 @@ public class GlobalExceptionHandler {
 
     private String lastNode (
             String path
-                        ) {
+                            ) {
         int index = path.lastIndexOf('.');
         return index < 0
                 ? path
@@ -506,4 +745,6 @@ public class GlobalExceptionHandler {
                 .status(status)
                 .body(error);
     }
+
+    
 }

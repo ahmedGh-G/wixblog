@@ -1,14 +1,13 @@
 package com.tech.wixblog.content.repository;
 
 import com.tech.wixblog.content.domain.Tag;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
-import java.util.List;
-import java.util.Optional;
-import java.util.UUID;
+import java.util.*;
 
 public interface TagRepository
         extends JpaRepository<Tag, UUID> {
@@ -31,8 +30,27 @@ public interface TagRepository
                 LOWER(t.slug) LIKE LOWER(CONCAT('%', :query, '%'))
             ORDER BY t.name ASC
             """)
-    List<Tag> searchTags (
+    Page<Tag> searchTags (
             @Param("query") String query,
             Pageable pageable
                          );
+
+    void deleteBySlug (String slug);
+
+    // Batch lookup signature targeting bulk set queries optimization
+    List<Tag> findAllBySlugIn (Collection<String> slugs);
+
+    boolean existsBySlugAndIdNot (String slug, UUID id);
+
+    Optional<Tag> findByNameIgnoreCase (String name);
+
+    List<Tag> findAllByActiveTrue ();
+
+    List<Tag> findAllByIdInAndActiveTrue (Set<UUID
+            > ids);
+
+    Page<Tag> findAllByNameContainingIgnoreCaseAndActiveTrue (String tagName, Pageable pageable);
+
+    Page<Tag> findAllByCategories_IdAndActiveTrue (UUID categoryId, Pageable pageable);
 }
+

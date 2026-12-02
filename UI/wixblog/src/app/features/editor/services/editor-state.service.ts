@@ -75,6 +75,8 @@ export class EditorStateService {
   readonly saveStatus = this.saveState.asReadonly();
   private readonly saveError = signal<string | null>(null);
   readonly autosaveError = this.saveError.asReadonly();
+  /** True from the first mutation until a save for that revision lands. */
+  private readonly unsaved = signal(false);
 
   constructor() {
     this.contentChanges
@@ -96,13 +98,23 @@ export class EditorStateService {
     this.patch({ subTitle });
   }
 
-  /** Called on every Editor.js change. This is what drives autosave. */
   updateDraftContent(content: EditorOutput) {
     this.patch({ content });
-    this.contentChanges.next({ draft: this.draft(), revision: this.revision });
+  }
+
+  /**
+   * Replaces the whole draft. Used when opening an existing story for editing, so the
+   * editor never renders leftovers from a previous new-story session.
+   */
+  loadDraft(draft: StoryDraft) {
+    this.draft.set(draft);
+    this.revision += 1;
+    this.saveState.set('idle');
+    this.saveError.set(null);
   }
 
   setCoverImage(coverImageUrl: string | null) {
+    this.api.releaseObjectUrl(this.draft().coverImageUrl);
     this.patch({ coverImageUrl });
   }
 
@@ -144,10 +156,17 @@ export class EditorStateService {
     this.patch({ status, scheduledAt });
   }
 
+  /** Backs `UnsavedChangesAware`, which `unsavedChangesGuard` calls before leaving. */
+  hasUnsavedChanges(): boolean {
+    return this.unsaved();
+  }
+
   reset() {
+    this.api.releaseObjectUrl(this.draft().coverImageUrl);
     this.draft.set(createEmptyDraft());
     this.saveState.set('idle');
     this.saveError.set(null);
+    this.unsaved.set(false);
   }
 
   /** A defensive copy of the whole draft, for callers that send it wholesale. */
@@ -158,6 +177,11 @@ export class EditorStateService {
   private patch(partial: Partial<StoryDraft>) {
     this.revision += 1;
     this.draft.update((current) => ({ ...current, ...partial }));
+    // Every mutation autosaves, not just content edits. A cover picked on an otherwise
+    // untouched draft must persist too, and the unsaved-changes guard depends on this
+    // being the single trigger point.
+    this.unsaved.set(true);
+    this.contentChanges.next({ draft: this.draft(), revision: this.revision });
   }
 
   private persist(request: SaveRequest) {
@@ -169,6 +193,7 @@ export class EditorStateService {
         if (!isCurrent()) return;
         this.saveState.set('saved');
         this.saveError.set(null);
+        this.unsaved.set(false);
       },
       (error: unknown) => {
         if (!isCurrent()) return;

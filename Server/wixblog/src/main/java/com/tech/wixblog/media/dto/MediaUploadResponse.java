@@ -1,6 +1,7 @@
 package com.tech.wixblog.media.dto;
 
 import com.tech.wixblog.media.domain.MediaScope;
+import com.tech.wixblog.media.domain.MediaType;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.util.UUID;
@@ -25,6 +26,9 @@ public record MediaUploadResponse(
         @Schema(description = "Content type detected from the file's magic bytes.")
         String contentType,
 
+        @Schema(description = "Media type of the stored asset.")
+        MediaType mediaType,
+
         @Schema(description = "Stored size in bytes, after any re-encoding.")
         long sizeBytes,
 
@@ -41,10 +45,11 @@ public record MediaUploadResponse(
             String key,
             MediaScope scope,
             String contentType,
+            MediaType mediaType,
             long sizeBytes,
             Integer width,
             Integer height
                                          ) {
-        return new MediaUploadResponse(id, url, key, scope, contentType, sizeBytes, width, height);
+        return new MediaUploadResponse(id, url, key, scope, contentType, mediaType, sizeBytes, width, height);
     }
 }

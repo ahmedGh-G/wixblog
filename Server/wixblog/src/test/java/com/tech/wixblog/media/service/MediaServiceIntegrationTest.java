@@ -1,15 +1,13 @@
 package com.tech.wixblog.media.service;
 
 import com.tech.wixblog.common.exception.InvalidRequestException;
+import com.tech.wixblog.identity.user.domain.User;
+import com.tech.wixblog.identity.user.repository.UserRepository;
 import com.tech.wixblog.media.domain.MediaAsset;
 import com.tech.wixblog.media.domain.MediaScope;
 import com.tech.wixblog.media.dto.MediaUploadResponse;
 import com.tech.wixblog.media.repository.MediaAssetRepository;
 import com.tech.wixblog.media.support.MediaTestFixtures;
-import com.tech.wixblog.user.domain.Role;
-import com.tech.wixblog.user.domain.User;
-import com.tech.wixblog.user.domain.UserStatus;
-import com.tech.wixblog.user.repository.UserRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -49,16 +47,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 @SpringBootTest
 class MediaServiceIntegrationTest {
-
     private static final Path STORAGE_ROOT = Path.of("target", "it-media").toAbsolutePath();
-
-    @DynamicPropertySource
-    static void mediaProperties (DynamicPropertyRegistry registry) {
-        registry.add("app.media.local-root", () -> STORAGE_ROOT.toString());
-        // Keep the served URL deterministic so assertions do not depend on the host.
-        registry.add("app.media.public-base-url", () -> "http://localhost:8080/api/v1");
-    }
-
     @Autowired
     private MediaService mediaService;
     @Autowired
@@ -67,18 +56,22 @@ class MediaServiceIntegrationTest {
     private UserRepository userRepository;
     @Autowired
     private LocalFilesystemMediaStorage localStorage;
+    private Long userId;
 
-    private UUID userId;
+    @DynamicPropertySource
+    static void mediaProperties (DynamicPropertyRegistry registry) {
+        registry.add("app.media.local-root", () -> STORAGE_ROOT.toString());
+        // Keep the served URL deterministic so assertions do not depend on the host.
+        registry.add("app.media.public-base-url", () -> "http://localhost:8080/api/v1");
+    }
 
     @BeforeEach
     void setUp () {
         User user = new User(
-                "media-it-" + UUID.randomUUID() + "@example.com",
                 "media-it-" + UUID.randomUUID().toString().substring(0, 8),
-                "{noop}",
-                Role.USER,
-                UserStatus.ACTIVE
-                            );
+                "media-it-" + UUID.randomUUID() + "@example.com",
+                "{noop}"
+        );
         userId = userRepository.saveAndFlush(user).getId();
     }
 
@@ -98,10 +91,8 @@ class MediaServiceIntegrationTest {
     void persistsRowAndFile () throws IOException {
         MediaUploadResponse response = upload(
                 MediaScope.AVATAR, "avatar.png", MediaTestFixtures.pngBytes(60, 40));
-
         MediaAsset persisted = mediaAssetRepository.findByStorageKey(response.key())
-                                                  .orElseThrow();
-
+                .orElseThrow();
         assertThat(persisted.getId()).isNotNull();
         assertThat(persisted.getScope()).isEqualTo(MediaScope.AVATAR);
         assertThat(persisted.getPublicUrl()).isEqualTo(response.url());
@@ -120,10 +111,8 @@ class MediaServiceIntegrationTest {
     void stampsCreatedAt () {
         MediaUploadResponse response = upload(
                 MediaScope.STORY_COVER, "cover.png", MediaTestFixtures.pngBytes(30, 30));
-
         MediaAsset persisted = mediaAssetRepository.findByStorageKey(response.key())
-                                                  .orElseThrow();
-
+                .orElseThrow();
         // The original defect: created_at was never populated, so the INSERT was
         // rejected by the not-null constraint and the transaction rolled back.
         assertThat(persisted.getCreatedAt())
@@ -135,9 +124,7 @@ class MediaServiceIntegrationTest {
     @DisplayName("counts the row exactly once, proving no silent rollback")
     void rowSurvivesTheTransaction () {
         long before = mediaAssetRepository.count();
-
         upload(MediaScope.AVATAR, "counted.png", MediaTestFixtures.pngBytes(20, 20));
-
         assertThat(mediaAssetRepository.count()).isEqualTo(before + 1);
     }
 
@@ -146,7 +133,6 @@ class MediaServiceIntegrationTest {
     void storesInlineImage () {
         MediaUploadResponse response = upload(
                 MediaScope.INLINE_IMAGE, "body.png", MediaTestFixtures.pngBytes(80, 60));
-
         assertThat(response.key()).startsWith("inline/");
         assertThat(response.scope()).isEqualTo(MediaScope.INLINE_IMAGE);
         assertThat(localStorage.exists(response.key())).isTrue();
@@ -156,10 +142,8 @@ class MediaServiceIntegrationTest {
     @DisplayName("rejects an empty file as 400-worthy rather than leaving a file behind")
     void rejectsEmptyFile () throws IOException {
         long filesBefore = countFilesUnder(STORAGE_ROOT);
-
         assertThatThrownBy(() -> upload(MediaScope.AVATAR, "empty.png", new byte[0]))
                 .isInstanceOf(InvalidRequestException.class);
-
         // Compared as a delta rather than an absolute count so the assertion does not
         // depend on test execution order sharing this storage root.
         assertThat(countFilesUnder(STORAGE_ROOT))
@@ -173,23 +157,19 @@ class MediaServiceIntegrationTest {
         MediaUploadResponse response = upload(
                 MediaScope.AVATAR, "retire.png", MediaTestFixtures.pngBytes(20, 20));
         assertThat(localStorage.exists(response.key())).isTrue();
-
         MediaAsset asset = mediaAssetRepository.findByStorageKey(response.key())
-                                              .orElseThrow();
+                .orElseThrow();
         mediaService.retireAndDelete(asset);
-
         assertThat(localStorage.exists(response.key()))
                 .as("the file must be gone from disk once retired")
                 .isFalse();
-
         // The row is intentionally retained, marked retired, rather than deleted. That
         // is what lets the cleanup sweep retry a failed physical delete, and what makes
         // a stale reference resolve to a definitive "not valid" instead of "unknown".
         MediaAsset retained = mediaAssetRepository.findByStorageKey(response.key())
-                                                 .orElseThrow();
+                .orElseThrow();
         assertThat(retained.isDeleted()).isTrue();
         assertThat(retained.getDeletedAt()).isNotNull();
-
         // And crucially: a retired asset must no longer be resolvable as a live
         // reference, which is what makes re-attaching an old avatar fail with a 400.
         assertThat(mediaService.findActiveByPublicUrl(response.url())).isEmpty();
@@ -200,7 +180,7 @@ class MediaServiceIntegrationTest {
                 new MockMultipartFile("file", filename, "image/png", content),
                 scope,
                 userId
-                             );
+                                 );
     }
 
     private long countFilesUnder (Path root) throws IOException {

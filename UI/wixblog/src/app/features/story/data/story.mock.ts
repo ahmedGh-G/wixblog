@@ -1,3 +1,5 @@
+import type { MyStory, MyStoryBlock } from '@features/my-stories/data/my-story.model';
+import { SEEDED_STORIES } from '@features/my-stories/data/story-library';
 import { MOCK_POST_DTOS } from '@shared/ui/card/src/lib/mock-posts';
 
 import type { StoryBlock, StoryComment, StoryDetail } from './story.model';
@@ -133,14 +135,90 @@ const COMMENTS: StoryComment[] = [
 
 const FEATURED_SLUG = 'tokens-not-hex';
 
-export function buildStoryDetail(slug: string): StoryDetail | null {
-  const dto = MOCK_POST_DTOS.find((p) => p.slug === slug);
-  if (!dto) return null;
+/**
+ * Translates the Editor.js blocks the author actually wrote into the reader's block union.
+ * Unknown block types are skipped rather than rendered empty, so a future Editor.js tool
+ * cannot break the public page.
+ */
+function toStoryBody(blocks: readonly MyStoryBlock[] | undefined): StoryBlock[] {
+  if (!Array.isArray(blocks)) return [];
 
+  return blocks.flatMap((block): StoryBlock[] => {
+    const text = block.data['text'];
+    switch (block.type) {
+      case 'paragraph':
+        return typeof text === 'string' ? [{ kind: 'paragraph', text }] : [];
+      case 'header':
+        return typeof text === 'string' ? [{ kind: 'heading', text }] : [];
+      case 'quote':
+        return typeof text === 'string'
+          ? [{ kind: 'paragraph', text: `“${text}”` }]
+          : [];
+      case 'delimiter':
+        return [{ kind: 'paragraph', text: '—' }];
+      case 'image': {
+        const file = block.data['file'] as { url?: string } | undefined;
+        return file?.url
+          ? [{ kind: 'image', src: file.url, alt: '', caption: String(block.data['caption'] ?? '') }]
+          : [];
+      }
+      default:
+        return [];
+    }
+  });
+}
+
+/**
+ * Authored rows are not in the public feed mock, so "Copy link" on /me/stories would
+ * otherwise resolve to a missing-story page. The row is passed in rather than looked up
+ * here, because a story created this session lives only in `MyStoriesStore` and never
+ * reaches the `MOCK_STORIES` constant.
+ */
+function buildAuthoredStoryDetail(story: MyStory): StoryDetail {
+  return {
+    id: story.id,
+    slug: story.slug,
+    title: story.title,
+    subtitle: 'A working note on how this actually plays out',
+    coverUrl: story.thumbnailUrl || null,
+    author: {
+      id: 'me',
+      name: 'WixBlog Staff',
+      username: 'wixblog-staff',
+      avatarUrl: null,
+      followersCount: DEFAULT_BIO.followers,
+      followingCount: DEFAULT_BIO.following,
+      headline: DEFAULT_BIO.headline,
+      bio: DEFAULT_BIO.bio,
+    },
+    publishedAt: new Date().toISOString(),
+    readingMinutes: Math.max(1, Math.ceil(story.wordCount / 200)),
+    membersOnly: false,
+    tags: TAGS,
+    body: toStoryBody(story.blocks),
+    engagement: { claps: 0, clapped: false, responses: 0, saved: false },
+    comments: [],
+    moreFromAuthor: [],
+    similarStories: MOCK_POST_DTOS.slice(0, 4).map((p) => p.slug),
+    // A submitted story is still a draft to the world until an admin promotes it, so the
+    // page reports the submission state rather than implying it is live.
+    status: story.submittedAt ? 'SUBMITTED' : story.status,
+  };
+}
+
+export function buildStoryDetail(slug: string, authored?: MyStory): StoryDetail | null {
+  const dto = MOCK_POST_DTOS.find((p) => p.slug === slug);
+  if (dto) return buildPublishedStoryDetail(dto);
+
+  const story = authored ?? SEEDED_STORIES.find((s) => s.slug === slug);
+  return story ? buildAuthoredStoryDetail(story) : null;
+}
+
+function buildPublishedStoryDetail(dto: (typeof MOCK_POST_DTOS)[number]): StoryDetail {
   const bio = AUTHOR_BIO[dto.authorName] ?? DEFAULT_BIO;
   const isFeatured = dto.slug === FEATURED_SLUG;
 
-  const others = MOCK_POST_DTOS.filter((p) => p.slug !== slug);
+  const others = MOCK_POST_DTOS.filter((p) => p.slug !== dto.slug);
   const sameAuthor = others.filter((p) => p.authorId === dto.authorId);
   const moreFromAuthor = [...sameAuthor, ...others.filter((p) => p.authorId !== dto.authorId)]
     .slice(0, 4)

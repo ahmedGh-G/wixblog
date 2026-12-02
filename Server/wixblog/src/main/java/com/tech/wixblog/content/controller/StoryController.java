@@ -1,16 +1,11 @@
 package com.tech.wixblog.content.controller;
 
-import com.tech.wixblog.auth.service.AuthenticationService;
 import com.tech.wixblog.content.domain.StoryStatus;
-import com.tech.wixblog.content.dto.CreateStoryRequest;
-import com.tech.wixblog.content.dto.StoryResponse;
-import com.tech.wixblog.content.dto.UpdateStoryRequest;
-import com.tech.wixblog.content.service.StoryService;
-import com.tech.wixblog.security.AuthenticatedUser;
-import com.tech.wixblog.social.service.StoryLikeService;
+import com.tech.wixblog.content.dto.*;
+import com.tech.wixblog.content.service.StoryCommandService;
+import com.tech.wixblog.content.service.StoryQueryService;
+import com.tech.wixblog.identity.security.UserDetailsImpl;
 import io.swagger.v3.oas.annotations.Operation;
-import io.swagger.v3.oas.annotations.Parameter;
-import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -21,204 +16,235 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.Authentication;
-import org.springframework.web.bind.annotation.DeleteMapping;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.PutMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.ResponseStatus;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.security.authentication.InsufficientAuthenticationException;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
 import java.util.UUID;
 
-/**
- * Story authoring and retrieval.
- * <p>
- * Controllers here hold no error handling: every failure is raised as one of the common
- * exceptions and translated centrally by {@code GlobalExceptionHandler} into the shared
- * {@code ApiError} payload.
- */
 @Tag(
-        name = "Stories Manager",
-        description = "Endpoints for authoring, updating, publishing, and retrieving stories."
-                )
-@SecurityRequirement(name = "bearerAuth")
+        name = "Stories",
+        description = "Authoring, reading and searching stories."
+)
 @RestController
-@RequestMapping("/stories")
+@RequestMapping("/story")
 @RequiredArgsConstructor
 public class StoryController {
+    private final StoryCommandService commandService;
+    private final StoryQueryService queryService;
 
-    private final StoryService storyService;
-    private final AuthenticationService authenticationService;
-    private final StoryLikeService storyLikeService;
+    /* ------------------------------------------------------------------ */
+    /* Public reading                                                     */
+    /* ------------------------------------------------------------------ */
 
     @Operation(
-            summary = "Create a new story draft",
+            summary = "Search and filter published stories",
             description = """
-                    Creates a story initialised with DRAFT status. The author is taken from the
-                    bearer token, never from the request body.
-
-                    Upload any cover image through POST /media/images?scope=STORY_COVER first and
-                    submit the returned URL as `coverImageUrl`. Omit it, or send null, to create a
-                    draft without a cover.
+                    Every criterion is optional. Only published stories by an active
+                    author are returned. The free-text match covers the title, the
+                    subtitle and the excerpt, not the body.
                     """
     )
+    @GetMapping("/search")
+    public Page<StorySearchResponse> search (@ParameterObject StorySearchRequest request) {
+        return queryService.search(request);
+    }
+
+    @Operation(summary = "List published stories")
+    @GetMapping
+    public Page<StoryResponse> published (
+            @ParameterObject @PageableDefault(size = 20, sort = "publishedAt",
+                                              direction = Sort.Direction.DESC)
+            Pageable pageable) {
+        return queryService.getPublishedStories(pageable);
+    }
+
+    @Operation(summary = "Read a published story by slug")
+    @GetMapping("/slug/{slug}")
+    public StoryResponse publicStory (@PathVariable String slug) {
+        return queryService.getPublicStoryBySlug(slug);
+    }
+
+    @Operation(summary = "List published stories in a category")
+    @GetMapping("/category/{slug}")
+    public Page<StoryResponse> byCategory (
+            @PathVariable String slug,
+            @ParameterObject @PageableDefault(size = 20, sort = "publishedAt",
+                                              direction = Sort.Direction.DESC)
+            Pageable pageable) {
+        return queryService.getPublishedByCategory(slug, pageable);
+    }
+
+    @Operation(summary = "List published stories carrying a tag")
+    @GetMapping("/tag/{slug}")
+    public Page<StoryResponse> byTag (
+            @PathVariable String slug,
+            @ParameterObject @PageableDefault(size = 20, sort = "publishedAt",
+                                              direction = Sort.Direction.DESC)
+            Pageable pageable) {
+        return queryService.getPublishedByTag(slug, pageable);
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* The caller's own stories                                           */
+    /* ------------------------------------------------------------------ */
+
+    @Operation(summary = "List the caller's own stories")
+    @GetMapping("/me")
+    public Page<StoryResponse> mine (
+            @RequestParam(required = false) StoryStatus status,
+            @AuthenticationPrincipal UserDetailsImpl principal,
+            @ParameterObject @PageableDefault(size = 20, sort = "createdAt",
+                                              direction = Sort.Direction.DESC)
+            Pageable pageable) {
+        return queryService.getMyStories(status, pageable, requirePrincipal(principal).getId());
+    }
+
+    @Operation(summary = "Read one of the caller's own stories")
+    @GetMapping("/me/{storyId}")
+    public StoryResponse myStory (@PathVariable UUID storyId,
+                                  @AuthenticationPrincipal UserDetailsImpl principal) {
+        return queryService.getMyStory(storyId, requirePrincipal(principal).getId());
+    }
+
+    @Operation(summary = "Start a draft")
     @PostMapping
-    public ResponseEntity<StoryResponse> createStory (
-            Authentication authentication,
-            @Valid @RequestBody CreateStoryRequest request
-                                                     ) {
-        UUID authorId = AuthenticatedUser.getId(authentication);
-        StoryResponse response = storyService.createDraft(authorId, request);
-        return ResponseEntity
-                .status(HttpStatus.CREATED)
-                .body(response);
+    public ResponseEntity<StoryResponse> create (
+            @Valid @RequestBody StoryCreateRequest request,
+            @AuthenticationPrincipal UserDetailsImpl principal) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                             .body(commandService.createDraft(
+                                     request, requirePrincipal(principal).getId()));
     }
 
     @Operation(
-            summary = "Update an existing story",
+            summary = "Edit a draft",
             description = """
-                    Replaces the editable fields of a story. This is a full replacement rather than
-                    a patch, so omitted fields are cleared; send the current values to keep them.
-
-                    Restricted to the original author. Replacing the cover retires the previously
-                    stored image.
+                    Only a draft or a rejected story can be edited. Editing a
+                    rejected story returns it to draft.
                     """
     )
-    @PutMapping("/{storyId}")
-    public ResponseEntity<StoryResponse> updateStory (
-            Authentication authentication,
-            @Parameter(description = "Unique identifier of the story to update")
-            @PathVariable UUID storyId,
-            @Valid @RequestBody UpdateStoryRequest request
-                                                     ) {
-        UUID authorId = AuthenticatedUser.getId(authentication);
-        return ResponseEntity.ok(storyService.updateStory(authorId, storyId, request));
+    @PatchMapping("/{storyId}")
+    public StoryResponse update (@PathVariable UUID storyId,
+                                 @AuthenticationPrincipal UserDetailsImpl principal,
+                                 @Valid @RequestBody StoryUpdateRequest request) {
+        return commandService.updateDraft(storyId, request,
+                                          requirePrincipal(principal).getId());
     }
 
-    @Operation(
-            summary = "Publish a story draft",
-            description = """
-                    Transitions a draft to PUBLISHED so it appears in public feeds. Requires a
-                    title, non-blank content and a category.
-
-                    Inline images are re-validated at this point, so an image deleted since the
-                    last edit will block publication rather than ship a broken article.
-                    """
-    )
-    @PostMapping("/{storyId}/publish")
-    public ResponseEntity<StoryResponse> publishStory (
-            Authentication authentication,
-            @Parameter(description = "Unique identifier of the story to publish")
-            @PathVariable UUID storyId
-                                                       ) {
-        UUID authorId = AuthenticatedUser.getId(authentication);
-        return ResponseEntity.ok(storyService.publishStory(authorId, storyId));
-    }
-
-    @Operation(
-            summary = "Retrieve a single story by ID",
-            description = """
-                    Public for published stories. Drafts and archived stories are visible only to
-                    their author and are reported as not found to everyone else, so their
-                    existence is not disclosed.
-                    """
-    )
-    @GetMapping("/{storyId}")
-    @SecurityRequirement(name = "")
-    public ResponseEntity<StoryResponse> getStory (
-            Authentication authentication,
-            @Parameter(description = "Unique identifier of the story to retrieve")
-            @PathVariable UUID storyId
-                                                   ) {
-        UUID viewerId = viewerId(authentication);
-        return ResponseEntity.ok(storyService.getStory(storyId, viewerId));
-    }
-
-    @Operation(
-            summary = "Archive a story",
-            description = """
-                    Soft-deletes a story by moving it to ARCHIVED. Restricted to the author.
-                    An archived story can no longer be edited or published, and is hidden from readers.
-                    """
-    )
+    @Operation(summary = "Delete a draft")
     @DeleteMapping("/{storyId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void archiveStory (
-            Authentication authentication,
-            @Parameter(description = "Unique identifier of the story to archive")
-            @PathVariable UUID storyId
-                            ) {
-        UUID authorId = AuthenticatedUser.getId(authentication);
-        storyService.archiveStory(authorId, storyId);
+    public void delete (@PathVariable UUID storyId,
+                        @AuthenticationPrincipal UserDetailsImpl principal) {
+        commandService.deleteDraft(storyId, requirePrincipal(principal).getId());
+    }
+
+    @Operation(summary = "Submit a draft for review")
+    @PostMapping("/{storyId}/submit")
+    public StoryResponse submit (@PathVariable UUID storyId,
+                                 @AuthenticationPrincipal UserDetailsImpl principal) {
+        return commandService.submitForReview(storyId,
+                                              requirePrincipal(principal).getId());
+    }
+
+    @Operation(summary = "Archive a published story")
+    @PostMapping("/{storyId}/archive")
+    public StoryResponse archive (@PathVariable UUID storyId,
+                                  @AuthenticationPrincipal UserDetailsImpl principal) {
+        return commandService.archiveStory(storyId, requirePrincipal(principal).getId());
     }
 
     @Operation(
-            summary = "Fetch stories belonging to the current user",
-            description = "Paginated list of stories authored by the caller, optionally filtered by status."
+            summary = "Reschedule a scheduled story",
+            description = "The new publication time must be in the future."
     )
-    @GetMapping("/me")
-    public ResponseEntity<Page<StoryResponse>> getMyStories (
-            Authentication authentication,
-            @Parameter(description = "Optional status filter, for example DRAFT or PUBLISHED")
-            @RequestParam(required = false) StoryStatus status,
-            @ParameterObject
-            @PageableDefault(size = 20, sort = "updatedAt", direction = Sort.Direction.DESC)
-            Pageable pageable
-                                                            ) {
-        UUID authorId = AuthenticatedUser.getId(authentication);
-        return ResponseEntity.ok(storyService.getMyStories(authorId, status, pageable));
+    @PutMapping("/{storyId}/schedule")
+    public StoryResponse reschedule (@PathVariable UUID storyId,
+                                     @AuthenticationPrincipal UserDetailsImpl principal,
+                                     @Valid @RequestBody ScheduleStoryRequest request) {
+        return commandService.rescheduleStory(storyId, request.publishAt(),
+                                              requirePrincipal(principal).getId());
     }
 
     @Operation(
-            summary = "Get published stories",
-            description = "Paginated list of published stories, newest first."
+            summary = "Cancel a scheduled publication",
+            description = "Returns the story to draft."
     )
-    @GetMapping
-    public ResponseEntity<Page<StoryResponse>> getPublishedStories (
-            @ParameterObject
-            @PageableDefault(size = 20, sort = "publishedAt", direction = Sort.Direction.DESC)
-            Pageable pageable
-                                                              ) {
-        return ResponseEntity.ok(storyService.getPublishedStories(pageable));
+    @DeleteMapping("/{storyId}/schedule")
+    public StoryResponse cancelSchedule (@PathVariable UUID storyId,
+                                         @AuthenticationPrincipal UserDetailsImpl principal) {
+        return commandService.cancelScheduledPublication(
+                storyId, requirePrincipal(principal).getId());
     }
 
-    @Operation(summary = "Like a story", description = "Adds the caller's like. Idempotent.")
-    @PostMapping("/{storyId}/likes")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void likeStory (
-            @Parameter(description = "Unique identifier of the story to like")
-            @PathVariable UUID storyId,
-            Authentication authentication
-                                                   ) {
-        UUID userId = authenticationService.getAuthenticatedUserId(authentication);
-        storyLikeService.like(userId, storyId);
+    @Operation(summary = "The editorial history of a story")
+    @GetMapping("/{storyId}/reviews")
+    public List<StoryReviewResponse> reviewHistory (@PathVariable UUID storyId) {
+        return queryService.getReviewHistory(storyId);
     }
 
-    @Operation(summary = "Remove a like", description = "Removes the caller's like. Idempotent.")
-    @DeleteMapping("/{storyId}/likes")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void unlikeStory (
-            @Parameter(description = "Unique identifier of the story to unlike")
+    /* ------------------------------------------------------------------ */
+    /* Edit working copies                                                */
+    /* ------------------------------------------------------------------ */
+
+    @Operation(
+            summary = "Start an edit working copy",
+            description = """
+                    Only a published story can have one, and only one at a time. The
+                    working copy is a snapshot: the published story stays live while
+                    the edit is being prepared.
+                    """
+    )
+    @PostMapping("/{storyId}/edit-draft")
+    public ResponseEntity<StoryEditDraftResponse> createEditDraft (
             @PathVariable UUID storyId,
-            Authentication authentication
-                                                     ) {
-        UUID userId = authenticationService.getAuthenticatedUserId(authentication);
-        storyLikeService.unlike(userId, storyId);
+            @AuthenticationPrincipal UserDetailsImpl principal) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                             .body(commandService.createEditDraft(
+                                     storyId, requirePrincipal(principal).getId()));
+    }
+
+    @Operation(summary = "Edit a working copy")
+    @PatchMapping("/{storyId}/edit-draft")
+    public StoryEditDraftResponse updateEditDraft (
+            @PathVariable UUID storyId,
+            @AuthenticationPrincipal UserDetailsImpl principal,
+            @Valid @RequestBody StoryUpdateRequest request) {
+        return commandService.updateEditDraft(storyId, request,
+                                              requirePrincipal(principal).getId());
+    }
+
+    @Operation(summary = "Submit a working copy for review")
+    @PostMapping("/{storyId}/edit-draft/submit")
+    public StoryEditDraftResponse submitEdit (@PathVariable UUID storyId,
+                                              @AuthenticationPrincipal UserDetailsImpl principal) {
+        return commandService.submitEditDraft(storyId,
+                                              requirePrincipal(principal).getId());
+    }
+
+    @Operation(summary = "Discard a working copy that is not under review")
+    @DeleteMapping("/{storyId}/edit-draft")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void discardEdit (@PathVariable UUID storyId,
+                             @AuthenticationPrincipal UserDetailsImpl principal) {
+        commandService.discardEditDraft(storyId, requirePrincipal(principal).getId());
     }
 
     /**
-     * Returns the caller's identifier, or {@code null} for an anonymous reader. Public
-     * read endpoints accept both, so they must not fail when no principal is present.
+     * The caller of an endpoint that only a signed-in user may reach.
+     * <p>
+     * Refusing a missing principal explicitly turns what would otherwise be a
+     * {@code NullPointerException} reported as a server error into the 401 it
+     * actually is.
      */
-    private UUID viewerId (Authentication authentication) {
-        if (authentication == null || !authentication.isAuthenticated()) {
-            return null;
+    private UserDetailsImpl requirePrincipal (UserDetailsImpl principal) {
+        if (principal == null) {
+            throw new InsufficientAuthenticationException(
+                    "Authentication is required to access this resource."
+            );
         }
-        return AuthenticatedUser.getId(authentication);
+        return principal;
     }
 }

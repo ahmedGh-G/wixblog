@@ -26,11 +26,21 @@ import { FeedWhoToFollow } from './sections/feed-who-to-follow.component';
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <aside
-      class="sticky top-[var(--shell-topbar-h)] hidden w-[21.5rem] shrink-0 self-start lg:block"
-      aria-label="Discover"
-    >
-      <div class="space-y-8">
+    <!--
+      Structure matters here and is easy to get wrong:
+
+      1. The row is a flex container with the default align-items: stretch, so this aside
+         is as tall as the feed beside it. That tall box is the sticky containing block.
+      2. The sticky element is the INNER div, not the aside. A sticky element can only be
+         offset from its natural position, so it needs a parent taller than itself to have
+         anywhere to travel.
+      3. top is offset by the app shell's topbar height, so the rail tucks under the fixed
+         header instead of disappearing behind it.
+      4. No height cap and no overflow. An internal scroller turns the rail into its own
+         scroll container, so the wheel stops driving the page.
+    -->
+    <aside class="hidden w-[21.5rem] shrink-0 flex-col self-stretch lg:flex" aria-label="Discover">
+      <div class="sticky top-[var(--shell-topbar-h)] space-y-8">
         <app-feed-staff-picks />
         <app-feed-trending />
         <app-feed-topics />
@@ -39,21 +49,21 @@ import { FeedWhoToFollow } from './sections/feed-who-to-follow.component';
         @if (readingListVisible()) {
           <app-reading-list-promo (dismiss)="readingListVisible.set(false)" />
         }
+
+        <div hlmSeparator></div>
+
+        <nav aria-label="Footer">
+          <ul class="flex flex-wrap gap-x-3 gap-y-1.5">
+            @for (link of links; track link) {
+              <li>
+                <a routerLink="/" class="text-muted-foreground hover:text-foreground text-xs">
+                  {{ link }}
+                </a>
+              </li>
+            }
+          </ul>
+        </nav>
       </div>
-
-      <div hlmSeparator class="my-8"></div>
-
-      <nav aria-label="Footer">
-        <ul class="flex flex-wrap gap-x-3 gap-y-1.5">
-          @for (link of links; track link) {
-            <li>
-              <a routerLink="/" class="text-muted-foreground hover:text-foreground text-xs">
-                {{ link }}
-              </a>
-            </li>
-          }
-        </ul>
-      </nav>
     </aside>
   `,
   styles: [],

@@ -5,6 +5,13 @@ import { PostSummary } from './post-summary.model';
 
 type Status = 'idle' | 'loading' | 'error';
 
+/**
+ * Shared by the initial load and every subsequent page. The mock source holds 31 posts, so
+ * this yields three full pages plus a final short one, which is what marks the feed as
+ * exhausted.
+ */
+export const FEED_PAGE_SIZE = 10;
+
 /** Feature-scoped state (provided on the route). Dies when you leave /blog. */
 @Injectable()
 export class BlogFeedStore {
@@ -19,6 +26,16 @@ export class BlogFeedStore {
   private api = inject(BlogApi);
   private toast = 'testservice';
 
+  /** Page size used by the feed page's infinite scroll. */
+  private readonly pageSize = FEED_PAGE_SIZE;
+  private nextPage = 0;
+  private readonly exhausted = signal(false);
+  private readonly loadingMore = signal(false);
+
+  /** True once the source has no further pages, so the sentinel can stop observing. */
+  readonly hasMore = computed(() => !this.exhausted());
+  readonly isLoadingMore = this.loadingMore.asReadonly();
+
   isBookmarked = (id: string) => this.bookmarkedIds().has(id);
 
   /**
@@ -28,6 +45,8 @@ export class BlogFeedStore {
    */
   load(size?: number) {
     this.status.set('loading');
+    this.nextPage = 0;
+    this.exhausted.set(false);
     forkJoin({
       posts: size === undefined ? this.api.feed() : this.api.feed(0, size),
       recommended: this.api.recommended(),
@@ -38,6 +57,10 @@ export class BlogFeedStore {
         this.recommended.set(r.recommended);
         this.trending.set(r.trending);
         this.status.set('idle');
+        // This consumed page 0, so paging resumes at 1. Leaving it at 0 would make the
+        // first scroll refetch the page already on screen, dedupe it away, and appear to
+        // do nothing.
+        this.nextPage = 1;
       },
       error: () => {
         this.status.set('error');
@@ -46,6 +69,35 @@ export class BlogFeedStore {
     });
   }
 
+  /**
+   * Appends the next page. Guarded against concurrent calls, because an
+   * IntersectionObserver can fire repeatedly while the same page is still in flight and a
+   * second request would duplicate every row it returned.
+   *
+   * A short page means the source is exhausted; there is no total count to compare against.
+   */
+  loadMore(): void {
+    if (this.loadingMore() || this.exhausted()) return;
+
+    this.loadingMore.set(true);
+    this.api.feed(this.nextPage, this.pageSize).subscribe({
+      next: (page) => {
+        this.posts.update((current) => {
+          const seen = new Set(current.map((p) => p.id));
+          return [...current, ...page.filter((p) => !seen.has(p.id))];
+        });
+
+        this.nextPage += 1;
+        if (page.length < this.pageSize) this.exhausted.set(true);
+        this.loadingMore.set(false);
+      },
+      error: () => {
+        // Stop rather than retry on every scroll tick, which would hammer a failing API.
+        this.exhausted.set(true);
+        this.loadingMore.set(false);
+      },
+    });
+  }
   /** Optimistic: update the UI first, roll back if the API fails. */
   toggleBookmark(id: string) {
     const was = this.isBookmarked(id);

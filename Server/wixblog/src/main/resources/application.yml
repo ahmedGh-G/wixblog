@@ -1,7 +1,7 @@
 spring:
-
   application:
     name: wixblog
+
 
   datasource:
     url: jdbc:postgresql://localhost:5432/wixblog
@@ -9,24 +9,16 @@ spring:
     password: 123
     driver-class-name: org.postgresql.Driver
 
+  jackson:
+    default-property-inclusion: non_null
+
   jpa:
     hibernate:
       ddl-auto: update
-
     open-in-view: false
-
     properties:
       hibernate:
         format_sql: true
-
-  security:
-    oauth2:
-      resourceserver:
-        jwt:
-          public-key-location: "classpath:certs/public2-key.pem"
-          private-key-location: "classpath:certs/private2_pkcs8.pem"
-          issuer: wixblog-api
-          access-token-expiration-seconds: 1800
 
   servlet:
     multipart:
@@ -38,24 +30,32 @@ spring:
       # Spool straight to disk rather than buffering uploads in heap.
       file-size-threshold: 0
 
-  springdoc:
-    api-docs:
-      path: /v3/api-docs
-
-    swagger-ui:
-      path: /swagger-ui.html
-      operations-sorter: method
-      tags-sorter: alpha
-      persist-authorization: true
-
+springdoc:
+  default-produces-media-type: application/json
+  default-consumes-media-type: application/json
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+    operations-sorter: method
+    tags-sorter: alpha
+    persist-authorization: true
 
 server:
   port: 8080
   servlet:
     context-path: /api/v1
 
-
 app:
+  jwt:
+    secret: "fed2cb05888ea6642365c5b02d6b1e7390748861f3c6866f7a4ce1a779c2b10a"
+    #    PS C:\Users\ahmad> openssl rand -hex 32
+    #    fed2cb05888ea6642365c5b02d6b1e7390748861f3c6866f7a4ce1a779c2b10a
+    #    PS C:\Users\ahmad>
+    expirationMS: 900000
+    refreshExpirationMs: 604800000
+
+
 
   cors:
     allowed-origins:
@@ -123,7 +123,6 @@ app:
       grace-period: 24h
       orphan-grace-period: 24h
       batch-size: 100
-
 
 logging:
   level:

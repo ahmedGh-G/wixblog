@@ -1,0 +1,7 @@
+{
+  "input": "src/app/core/network/openapi/openapi.json",
+  "output": "src/app/core/service/api",
+  "customizedResponseType": [
+    { "path": ".*", "responseType": "json" }
+  ]
+}

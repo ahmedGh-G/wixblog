@@ -1,5 +1,6 @@
-import { ChangeDetectionStrategy, Component, OnInit, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
+
 import { AppShell } from './main/app-shell.component';
 
 /**
@@ -11,13 +12,14 @@ import { AppShell } from './main/app-shell.component';
   imports: [RouterOutlet, AppShell],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <app-shell [avatarUrl]="currentUserAvatar()">
+    <app-shell>
       <!--<app-feed-promo-banner />-->
 
       <main aria-label="main-section">
         <router-outlet />
       </main>
     </app-shell>
+
     <footer class="border-t">
       <div
         class="mx-auto flex h-16 w-full max-w-6xl items-center justify-between px-4 text-sm text-muted-foreground"
@@ -28,8 +30,4 @@ import { AppShell } from './main/app-shell.component';
   `,
   styles: [],
 })
-export class MainLayout implements OnInit {
-  protected readonly currentUserAvatar = signal<string | null>(null);
-
-  ngOnInit() {}
-}
+export class MainLayout {}

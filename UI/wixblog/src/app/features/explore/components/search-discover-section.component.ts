@@ -1,16 +1,10 @@
-import { ChangeDetectionStrategy, Component, input, signal } from '@angular/core';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideCheck, lucidePlus } from '@ng-icons/lucide';
+import { ChangeDetectionStrategy, Component, computed, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { HlmAvatarImports } from '@spartan-ng/helm/avatar';
-import { HlmButtonImports } from '@spartan-ng/helm/button';
 
-import {
-  SEARCH_FOOTER_LINKS,
-  SEARCH_PEOPLE,
-  SEARCH_PUBLICATIONS,
-  SEARCH_TOPICS,
-} from '../data/search.data';
+import { SEARCH_FOOTER_LINKS, SEARCH_PEOPLE, SEARCH_PUBLICATIONS } from '../data/search.data';
+import { SEARCH_TOPIC_PILLS, searchTopics } from '../data/search-results.data';
+import { PersonCard } from '@shared/components/person-card.component';
+import { TopicPill } from '@shared/components/topic-pill.component';
 
 /**
  * `prototyping/explore/search/discover-section.png`
@@ -26,27 +20,19 @@ import { PATHS } from '@shared/paths';
 
 @Component({
   selector: 'app-search-discover-section',
-  imports: [RouterLink, NgIcon, HlmButtonImports, HlmAvatarImports],
-  providers: [provideIcons({ lucideCheck, lucidePlus })],
+  imports: [RouterLink, PersonCard, TopicPill],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <h2 class="text-sm font-semibold">Topics matching {{ query() }}</h2>
 
     <div class="mt-4 flex flex-wrap gap-2">
-      @for (topic of topics(); track topic.slug) {
-        <a
-          hlmBtn
-          variant="outline"
-          [routerLink]="PATHS.topic(topic.slug)"
-          class="rounded-4xl px-3 py-1.5 text-sm font-normal"
-        >
-          {{ topic.label }}
-          <ng-icon
-            [name]="topic.selected ? 'lucideCheck' : 'lucidePlus'"
-            class="text-muted-foreground size-3.5"
-            aria-hidden="true"
-          />
-        </a>
+      @for (topic of visibleTopics(); track topic.slug) {
+        <app-topic-pill
+          [label]="topic.label"
+          [slug]="topic.slug"
+          [selected]="topic.selected"
+          [showIcon]="true"
+        />
       }
     </div>
 
@@ -60,29 +46,14 @@ import { PATHS } from '@shared/paths';
 
     <div class="mt-4 space-y-4">
       @for (person of people; track person.handle) {
-        <div class="flex items-start gap-3">
-          <hlm-avatar size="default" class="shrink-0">
-            <img hlmAvatarImage [src]="person.avatarUrl" alt="" />
-          </hlm-avatar>
-
-          <div class="min-w-0 flex-1">
-            <p class="text-sm font-semibold">{{ person.name }}</p>
-            <p class="text-muted-foreground line-clamp-2 text-xs leading-relaxed">
-              {{ person.blurb }}
-            </p>
-          </div>
-
-          <button
-            hlmBtn
-            variant="outline"
-            type="button"
-            class="rounded-4xl px-4 py-1.5 text-sm"
-            [attr.aria-pressed]="following().has(person.handle)"
-            (click)="toggleFollow(person.handle)"
-          >
-            {{ following().has(person.handle) ? 'Following' : 'Follow' }}
-          </button>
-        </div>
+        <app-person-card
+          size="md"
+          [name]="person.name"
+          [blurb]="person.blurb"
+          [avatarUrl]="person.avatarUrl"
+          [following]="following().has(person.handle)"
+          (followToggle)="toggleFollow(person.handle)"
+        />
       }
     </div>
 
@@ -96,30 +67,14 @@ import { PATHS } from '@shared/paths';
 
     <div class="mt-4 space-y-4">
       @for (pub of publications; track pub.name) {
-        <div class="flex items-start gap-3">
-          <hlm-avatar size="default" class="shrink-0">
-            <img hlmAvatarImage [src]="pub.avatarUrl" alt="" />
-          </hlm-avatar>
-
-          <div class="min-w-0 flex-1">
-            <p class="text-sm font-semibold">{{ pub.name }}</p>
-            <p class="text-muted-foreground text-xs">Publication</p>
-            <p class="text-muted-foreground mt-1 line-clamp-2 text-xs leading-relaxed">
-              {{ pub.blurb }}
-            </p>
-          </div>
-
-          <button
-            hlmBtn
-            variant="outline"
-            type="button"
-            class="rounded-4xl px-4 py-1.5 text-sm"
-            [attr.aria-pressed]="following().has(pub.name)"
-            (click)="toggleFollow(pub.name)"
-          >
-            {{ following().has(pub.name) ? 'Following' : 'Follow' }}
-          </button>
-        </div>
+        <app-person-card
+          size="md"
+          [name]="pub.name"
+          [blurb]="'Publication — ' + pub.blurb"
+          [avatarUrl]="pub.avatarUrl"
+          [following]="following().has(pub.name)"
+          (followToggle)="toggleFollow(pub.name)"
+        />
       }
     </div>
 
@@ -146,7 +101,12 @@ import { PATHS } from '@shared/paths';
 })
 export class SearchDiscoverSection {
   readonly query = input('web');
-  readonly topics = input(SEARCH_TOPICS);
+  readonly topics = input(SEARCH_TOPIC_PILLS);
+
+  /** The aside's topic list follows the same query as the main section. */
+  protected readonly visibleTopics = computed(() =>
+    this.topics().length === SEARCH_TOPIC_PILLS.length ? searchTopics(this.query()) : this.topics(),
+  );
 
   protected readonly people = SEARCH_PEOPLE;
   protected readonly publications = SEARCH_PUBLICATIONS;

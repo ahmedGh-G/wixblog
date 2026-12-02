@@ -1,7 +1,6 @@
 package com.tech.wixblog.media.repository;
 
 import com.tech.wixblog.media.domain.MediaAsset;
-import com.tech.wixblog.media.domain.MediaScope;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -14,10 +13,9 @@ import java.util.UUID;
 
 public interface MediaAssetRepository
         extends JpaRepository<MediaAsset, UUID> {
+    Optional<MediaAsset> findByStorageKey (String storageKey);
 
-    Optional<MediaAsset> findByStorageKey(String storageKey);
-
-    Optional<MediaAsset> findByPublicUrl(String publicUrl);
+    Optional<MediaAsset> findByPublicUrl (String publicUrl);
 
     /**
      * Resolves a client-supplied reference to an asset the given user is allowed
@@ -28,15 +26,13 @@ public interface MediaAssetRepository
             SELECT m
             FROM MediaAsset m
             WHERE m.publicUrl = :publicUrl
-              AND m.scope = :scope
               AND m.owner.id = :ownerId
               AND m.deletedAt IS NULL
             """)
-    Optional<MediaAsset> findOwnedActiveByPublicUrl(
+    Optional<MediaAsset> findOwnedActiveByPublicUrl (
             @Param("publicUrl") String publicUrl,
-            @Param("scope") MediaScope scope,
-            @Param("ownerId") UUID ownerId
-                                   );
+            @Param("ownerId") Long ownerId
+                                                    );
 
     /**
      * Batched lookup used when validating every inline image referenced by a story,
@@ -49,12 +45,12 @@ public interface MediaAssetRepository
               AND m.owner.id = :ownerId
               AND m.deletedAt IS NULL
             """)
-    List<MediaAsset> findOwnedActiveByPublicUrlIn(
+    List<MediaAsset> findOwnedActiveByPublicUrlIn (
             @Param("publicUrls") List<String> publicUrls,
-            @Param("ownerId") UUID ownerId
-                                          );
+            @Param("ownerId") Long ownerId
+                                                  );
 
-    long countByOwnerId(UUID ownerId);
+    long countByOwnerId (UUID ownerId);
 
     /**
      * Assets retired before the cutoff, oldest first. Used by the cleanup sweep to
@@ -67,20 +63,19 @@ public interface MediaAssetRepository
               AND m.deletedAt < :cutoff
             ORDER BY m.deletedAt ASC
             """)
-    List<MediaAsset> findDeletedBefore(
+    List<MediaAsset> findDeletedBefore (
             @Param("cutoff") Instant cutoff,
             Pageable pageable
-                                        );
+                                       );
 
     /**
-     * Total bytes currently held by live assets, per scope. Useful for a storage
-     * reporting endpoint or an operational dashboard.
+     * Total bytes currently held by live assets, grouped by media type.
      */
     @Query("""
-            SELECT m.scope, SUM(m.sizeBytes)
+            SELECT m.mediaType, SUM(m.sizeBytes)
             FROM MediaAsset m
             WHERE m.deletedAt IS NULL
-            GROUP BY m.scope
+            GROUP BY m.mediaType
             """)
-    List<Object[]> sumLiveSizeBytesByScope();
+    List<Object[]> sumLiveSizeBytesByMediaType ();
 }

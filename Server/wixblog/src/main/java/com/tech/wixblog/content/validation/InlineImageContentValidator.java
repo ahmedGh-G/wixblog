@@ -5,7 +5,7 @@ import com.tech.wixblog.media.config.MediaProperties;
 import com.tech.wixblog.media.domain.MediaAsset;
 import com.tech.wixblog.media.domain.MediaScope;
 import com.tech.wixblog.media.service.MediaService;
-import com.tech.wixblog.user.domain.User;
+import com.tech.wixblog.identity.user.domain.User;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -14,12 +14,7 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-import java.util.ArrayList;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
+import java.util.*;
 
 /**
  * Validates the images embedded in an Editor.js story document.
@@ -43,7 +38,6 @@ import java.util.UUID;
 @Component
 @RequiredArgsConstructor
 public class InlineImageContentValidator {
-
     /**
      * Editor.js image block shape: {@code {"type":"image","data":{"file":{"url":...}}}}.
      * The bare-string form {@code "file":"..."} is also emitted by older Editor.js
@@ -51,7 +45,6 @@ public class InlineImageContentValidator {
      */
     private static final String FILE_FIELD = "file";
     private static final String URL_FIELD = "url";
-
     private final ObjectMapper objectMapper;
     private final MediaService mediaService;
     private final MediaProperties mediaProperties;
@@ -69,28 +62,23 @@ public class InlineImageContentValidator {
         }
         JsonNode root = parse(content);
         Set<String> referencedUrls = collectMediaReferences(root);
-
         if (referencedUrls.isEmpty()) {
             return;
         }
-
-        UUID ownerId = author.getId();
+        Long ownerId = author.getId();
         List<MediaAsset> resolved = mediaService.resolveOwnedReferences(
                 new ArrayList<>(referencedUrls),
                 MediaScope.INLINE_IMAGE,
                 ownerId
-                                         );
-
+                                                                       );
         Set<String> resolvedUrls = new LinkedHashSet<>();
         for (MediaAsset asset : resolved) {
             resolvedUrls.add(asset.getPublicUrl());
         }
-
         List<String> rejected = referencedUrls.stream()
-                                              .filter(url -> isManaged(url))
-                                              .filter(url -> !resolvedUrls.contains(url))
-                                              .toList();
-
+                .filter(url -> isManaged(url))
+                .filter(url -> !resolvedUrls.contains(url))
+                .toList();
         if (!rejected.isEmpty()) {
             throw new BusinessRuleException(
                     "One or more images in this story are unavailable or do not belong to you: %s"

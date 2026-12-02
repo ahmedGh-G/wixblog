@@ -1,8 +1,12 @@
 package com.tech.wixblog.content.domain;
 
+import com.tech.wixblog.common.VersionedAudit;
 import jakarta.persistence.*;
-import lombok.Data;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+import lombok.Getter;
 import lombok.NoArgsConstructor;
+import lombok.Setter;
 
 import java.util.UUID;
 
@@ -10,40 +14,31 @@ import java.util.UUID;
 @Table(
         name = "categories",
         uniqueConstraints = {
-                @UniqueConstraint(
-                        name = "uk_category_slug",
-                        columnNames = "slug"
-                ),
-                @UniqueConstraint(
-                        name = "uk_category_name",
-                        columnNames = "name"
-                )
+                @UniqueConstraint(name = "uk_categories_name", columnNames = "name"),
+                @UniqueConstraint(name = "uk_categories_slug", columnNames = "slug")
+        },
+        indexes = {
+                @Index(name = "idx_categories_active", columnList = "active")
         }
 )
+@Getter
+@Setter
 @NoArgsConstructor
-@Data
-public class Category {
+public class Category extends VersionedAudit {
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
-    @Column(
-            nullable = false,
-            length = 80
-    )
+    @NotBlank
+    @Size(max = 100)
+    @Column(nullable = false, length = 100)
     private String name;
-    @Column(
-            nullable = false,
-            length = 100
-    )
+    @NotBlank
+    @Size(max = 120)
+    @Column(nullable = false, length = 120)
     private String slug;
-
-    public Category (
-            String name,
-            String slug
-                    ) {
-        this.name = name;
-        this.slug = slug;
-    }
-
-
+    @Size(max = 500)
+    @Column(length = 500)
+    private String description;
+    @Column(nullable = false)
+    private boolean active = true;
 }

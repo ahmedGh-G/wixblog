@@ -15,7 +15,7 @@ const DES = { categorySlug: 'design', categoryName: 'Design' };
 const WRI = { categorySlug: 'writing', categoryName: 'Writing' };
 const NONE = { categorySlug: null, categoryName: null }; // tests "no category"
 
-export const MOCK_POST_DTOS: PostSummaryDto[] = [
+const CURATED_POST_DTOS: PostSummaryDto[] = [
   {
     id: 1,
     slug: 'why-i-write-every-morning',
@@ -354,4 +354,70 @@ export const MOCK_POST_DTOS: PostSummaryDto[] = [
     publishedAt: '2026-09-09T15:45:00Z',
     readingTimeMinutes: 6,
   },
+];
+
+/**
+ * Volume filler for the infinite scroll. The curated rows above stay at the front so
+ * everything that depends on a known post — the featured story, the bookmark failure at
+ * id 7 — keeps resolving. These are generated rather than hand-written so the feed can be
+ * scrolled far enough to exercise paging, and are marked as such by their slug prefix.
+ */
+const FILLER_SUBJECTS = [
+  'the habit that quietly fixed my mornings',
+  'why our estimates were always wrong',
+  'a small refactor that removed an entire service',
+  'reading code like an essay',
+  'the cost of saying yes',
+  'notes on writing in public',
+  'what I learned from deleting everything',
+  'the bug that only appeared on Fridays',
+  'designing for the second week',
+  'when a meeting should have been a document',
+  'keeping a system simple on purpose',
+  'the long tail of technical debt',
+  'shipping less, on purpose',
+  'what nobody tells you about migrations',
+  'the fastest way to lose trust',
+  'an honest look at code review',
+  'notes from a year of freelancing',
+  'why I stopped optimising for speed',
+  'the shape of a good day',
+  'letting the data decide',
+];
+
+const FILLER_EXCERPTS = [
+  'A short account of something that took far longer than it should have, and what I would do differently.',
+  'Some notes on a problem that has no clean answer, written after enough failed attempts to see the shape of it.',
+  'The version of this I believed two years ago was wrong. Here is what changed my mind.',
+  'A practical walkthrough, with the trade-offs left in rather than smoothed over.',
+  'Mostly a list of things I got wrong, which turned out to be more useful than the plan.',
+];
+
+const FILLER_AUTHORS = [JANE, OMAR, SOFIA, LIAM, AMINA];
+const FILLER_CATEGORIES = [PROD, ENG, DES, WRI, NONE];
+
+const buildFillerPosts = (count: number): PostSummaryDto[] =>
+  Array.from({ length: count }, (_, i) => {
+    const subject = FILLER_SUBJECTS[i % FILLER_SUBJECTS.length]!;
+    const author = FILLER_AUTHORS[i % FILLER_AUTHORS.length]!;
+    const category = FILLER_CATEGORIES[i % FILLER_CATEGORIES.length]!;
+    // Ids start past the curated range so the two sets can never collide on key.
+    const id = 1000 + i;
+
+    return {
+      id,
+      slug: `filler-${id}-${subject.replace(/\s+/g, '-')}`,
+      title: subject,
+      excerpt: FILLER_EXCERPTS[i % FILLER_EXCERPTS.length]!,
+      coverImageUrl: cover(`filler-${id}`),
+      ...author,
+      ...category,
+      publishedAt: new Date(Date.UTC(2026, 8, 9) - i * 36e5).toISOString(),
+      readingTimeMinutes: 4 + (i % 7),
+    };
+  });
+
+export const MOCK_POST_DTOS: PostSummaryDto[] = [
+  ...CURATED_POST_DTOS,
+  ...buildFillerPosts(120),
 ];
